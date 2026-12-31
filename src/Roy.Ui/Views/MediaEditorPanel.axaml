@@ -12,7 +12,7 @@
             <TextBlock Canvas.Left="12" Canvas.Top="12" Text="предпросмотр" Foreground="#9FB0A6" FontSize="12" />
             <Border Canvas.Left="{Binding PreviewLeft}" Canvas.Top="{Binding PreviewTop}"
                     Width="{Binding PreviewCropWidth}" Height="{Binding PreviewCropHeight}"
-                    BorderBrush="{StaticResource LimeBrush}" BorderThickness="2" />
+                    BorderBrush="{StaticResource OrangeBrush}" BorderThickness="2" />
         </Canvas>
 
         <StackPanel IsVisible="{Binding IsVideo}" Spacing="4">
@@ -41,7 +41,7 @@
             <Button Content="Отмена" Command="{Binding RequestCancelCommand}" />
         </StackPanel>
 
-        <Border Background="{StaticResource LimeSoftBrush}" CornerRadius="10" Padding="12"
+        <Border Background="{StaticResource OrangeSoftBrush}" CornerRadius="10" Padding="12"
                 IsVisible="{Binding ShowCancelConfirm}">
             <StackPanel Spacing="8">
                 <TextBlock Text="Отменить изменения?" FontWeight="SemiBold" FontSize="14" />

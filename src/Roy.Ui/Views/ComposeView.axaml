@@ -24,7 +24,7 @@
                         <Border Classes="card" Margin="0,0,0,8">
                             <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                                 <Border Grid.Column="0" Width="44" Height="44" CornerRadius="8"
-                                        Background="{StaticResource LimeSoftBrush}" Margin="0,0,12,0" />
+                                        Background="{StaticResource OrangeSoftBrush}" Margin="0,0,12,0" />
                                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Name}" FontSize="14" />
                                     <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="12" />

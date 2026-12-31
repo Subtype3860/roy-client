@@ -1,5 +1,7 @@
 # Рой — клиент
 
+![Эмблема «Рой»](docs/brand/roy-emblem.png)
+
 Кроссплатформенный клиент децентрализованной ленты новостей **«Рой»** по техническому заданию
 `TZ-ROY-2.4` (`docs/TZ_Roy_v2.4.md`). Один общий код на C#/.NET 10 и Avalonia UI, единый
 протокол, платформенные адаптеры изолированы за интерфейсами (§10.5).
@@ -46,7 +48,7 @@
 | CM-01…CM-03 комментарии | `Roy.Application/UseCases/PublishComment.cs`, `ReadComments.cs` |
 | §5.3 домен подписи типа события | `Roy.Core/Protocol/EventModel.cs` (`SignatureDomain.ForEvent`) |
 | §5.6 локальное хранилище | `Roy.Infrastructure/Storage/LiteDbLocalStore.cs` |
-| §9.3 визуальный язык | `Roy.Ui/Theme/RoyTheme.axaml`, `RoyStyles.axaml` |
+| §9.3 визуальный язык | `Roy.Ui/Theme/RoyTheme.axaml`, `RoyStyles.axaml` — бумага `#F3F0E8`, тёмный лес `#13241B`, оранжевый акцент `#FF4500` |
 | §9.6 адаптивная вёрстка: 600 dp и 1024 dp | `Roy.Ui/ViewModels/MainWindowViewModel.cs` (`ApplyLayout`), `Roy.Ui/Views/MainWindow.axaml` |
 | §9.7 макет медиаредактора в редакторе новости | `Roy.Ui/ViewModels/MediaEditorViewModel.cs`, `Roy.Ui/Views/MediaEditorPanel.axaml` |
 | §5.7 фото → статичный WebP, без метаданных | `Roy.Infrastructure/Media/SkiaMediaPipeline.cs`, `Roy.Core/Media/MediaLimits.cs` |

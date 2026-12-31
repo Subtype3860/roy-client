@@ -121,7 +121,7 @@ public sealed class CommentRow
         }
         catch (FormatException)
         {
-            return "#C9F36C";
+            return "#FF4500";
         }
     }
 }

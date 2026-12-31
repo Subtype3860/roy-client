@@ -63,7 +63,7 @@
                     <Button Content="Только звук" Command="{Binding AcceptAudioCallCommand}"
                             Foreground="White" MinHeight="48" MinWidth="140" />
                     <Button Content="Принять видео" Command="{Binding AcceptVideoCallCommand}"
-                            Background="{StaticResource LimeBrush}" Foreground="{StaticResource ForestBrush}"
+                            Background="{StaticResource OrangeBrush}" Foreground="{StaticResource ForestBrush}"
                             MinHeight="48" MinWidth="170" />
                 </StackPanel>
             </StackPanel>

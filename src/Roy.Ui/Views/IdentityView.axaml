@@ -71,7 +71,7 @@
                                  AcceptsReturn="True" FontSize="12" Height="90" />
                         <Button Content="Проверить части" Command="{Binding PreviewImportCommand}" HorizontalAlignment="Left" />
 
-                        <Border Background="{DynamicResource LimeSoftBrush}" CornerRadius="10" Padding="12"
+                        <Border Background="{DynamicResource OrangeSoftBrush}" CornerRadius="10" Padding="12"
                                 IsVisible="{Binding ImportWarning, Converter={x:Static ObjectConverters.IsNotNull}}">
                             <TextBlock Text="{Binding ImportWarning}" TextWrapping="Wrap" FontSize="13" />
                         </Border>

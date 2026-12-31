@@ -1,13 +1,13 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- Визуальный язык §9.3: тёплая бумага, чернила, лаймовый акцент, тёмная лесная карточка. -->
+    <!-- Визуальный язык §9.3: тёплая бумага, чернила, оранжевый акцент, тёмная лесная карточка. -->
     <SolidColorBrush x:Key="PaperBrush" Color="#F3F0E8" />
     <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="InkBrush" Color="#16201A" />
     <SolidColorBrush x:Key="ForestBrush" Color="#13241B" />
-    <SolidColorBrush x:Key="LimeBrush" Color="#C9F36C" />
-    <SolidColorBrush x:Key="LimeSoftBrush" Color="#EEF7D8" />
+    <SolidColorBrush x:Key="OrangeBrush" Color="#FF4500" />
+    <SolidColorBrush x:Key="OrangeSoftBrush" Color="#FBE3D7" />
     <SolidColorBrush x:Key="DangerBrush" Color="#C95034" />
     <SolidColorBrush x:Key="MutedBrush" Color="#687168" />
     <SolidColorBrush x:Key="LineBrush" Color="#DAD4C6" />

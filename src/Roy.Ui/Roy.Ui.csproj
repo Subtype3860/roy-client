@@ -20,4 +20,8 @@
     <ProjectReference Include="..\Roy.Application\Roy.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\roy-icon.png" />
+  </ItemGroup>
+
 </Project>

@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Roy.Ui.Views.MainWindow"
         Title="Рой"
+        Icon="/Assets/roy-icon.png"
         Width="1280" Height="800"
         MinWidth="960" MinHeight="640"
         Background="{StaticResource PaperBrush}">
@@ -11,9 +12,8 @@
         <Border Grid.Row="0" Background="{StaticResource ForestBrush}" Padding="24,16">
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Border Width="36" Height="36" CornerRadius="9" Background="{StaticResource LimeBrush}">
-                        <TextBlock Text="Р" Foreground="{StaticResource ForestBrush}" FontFamily="Georgia" FontSize="20"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Border Width="36" Height="36" CornerRadius="9" ClipToBounds="True">
+                        <Image Source="/Assets/roy-icon.png" Stretch="UniformToFill" />
                     </Border>
                     <StackPanel VerticalAlignment="Center" Spacing="2">
                         <TextBlock Text="{StaticResource AppTitle}" Foreground="White" FontFamily="Georgia"

@@ -125,7 +125,7 @@ public sealed class PostItem
         }
         catch (FormatException)
         {
-            return "#C9F36C";
+            return "#FF4500";
         }
     }
 }
