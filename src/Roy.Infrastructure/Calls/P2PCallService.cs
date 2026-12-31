@@ -41,6 +41,12 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     private readonly List<(string Candidate, string Mid)> _pendingReceiveCandidates = [];
     private readonly HashSet<string> _appliedCandidates = new(StringComparer.Ordinal);
 
+    /// <summary>Имя источника кадров, уже записанное в след.</summary>
+    private string? _tracedCamera;
+
+    /// <summary>Код ошибки открытия камеры, уже записанный в след.</summary>
+    private string? _tracedCameraError;
+
     private CallSession? _session;
     private CallPeerInfo? _peer;
     private CallOfferPayload? _incomingOffer;
@@ -581,6 +587,8 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             UpdateStatus();
         }
 
+        TraceCameraSource();
+
         if (_requestedVideo && _peerVideo && _cameraOn
             && _camera.TryCapture(out var pixels, out var width, out var height))
         {
@@ -791,6 +799,9 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             + $"cameraError=\"{ErrorText(_camera.LastStartError)}\" "
             + $"mic=\"{DeviceName(_microphone.DeviceName)}\" "
             + $"speaker=\"{DeviceName(_speaker.DeviceName)}\"");
+
+        _tracedCamera = _camera.DeviceName;
+        _tracedCameraError = ErrorText(_camera.LastStartError);
     }
 
     /// <summary>Имя устройства для следа: пустое имя не оставляет дыру в отчёте.</summary>
@@ -800,6 +811,26 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     /// <summary>Код системной ошибки для следа: «0x80070005» либо пустая строка.</summary>
     private static string ErrorText(int code)
         => code == 0 ? string.Empty : "0x" + ((uint)code).ToString("X8");
+
+    /// <summary>
+    /// Дописывает след, когда источник кадров уточнился: настоящая камера
+    /// открывается в фоне, и в начале звонка в следе стоит запасной узор.
+    /// </summary>
+    private void TraceCameraSource()
+    {
+        var name = _camera.DeviceName;
+        var error = ErrorText(_camera.LastStartError);
+
+        if (string.Equals(name, _tracedCamera, StringComparison.Ordinal) &&
+            string.Equals(error, _tracedCameraError, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _tracedCamera = name;
+        _tracedCameraError = error;
+        Trace($"camera source=\"{DeviceName(name)}\" error=\"{error}\"");
+    }
 
     /// <summary>Завершение звонка: освобождение устройств и запись в журнал (CA-08, CA-09).</summary>
     private async Task FinishAsync()

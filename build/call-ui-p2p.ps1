@@ -207,6 +207,10 @@ if ($calleeText -notmatch 'received=[1-9]') { $failures += 'вызываемый
 # По этой строке видно, какая камера и какой микрофон были в деле.
 $devicePattern = 'devices camera="([^"]*)"(?: cameraError="([^"]*)")? mic="([^"]*)" speaker="([^"]*)"'
 
+# Камер на машине одна, и второй экземпляр может честно взять запасной узор:
+# гейт требует, чтобы настоящую камеру использовал хотя бы один из них.
+$realCameraSides = 0
+
 foreach ($side in @(
     @{ Name = 'вызывающий'; Text = $callerText },
     @{ Name = 'вызываемый'; Text = $calleeText })) {
@@ -217,8 +221,13 @@ foreach ($side in @(
         continue
     }
 
+    # Источник кадров уточняется, когда настоящая камера открывается: в следе
+    # это отдельная строка, и для проверки берётся последнее упоминание.
+    $sources = [regex]::Matches($side.Text, '(?:camera|source)="([^"]*)"')
+    $camera = if ($sources.Count -gt 0) { $sources[$sources.Count - 1].Groups[1].Value } else { $match.Groups[1].Value }
+
     Write-Host ('--- устройства ({0}) ---' -f $side.Name)
-    Write-Host ('  камера:    {0}' -f $match.Groups[1].Value)
+    Write-Host ('  камера:    {0}' -f $camera)
 
     if (-not [string]::IsNullOrWhiteSpace($match.Groups[2].Value)) {
         Write-Host ('  ошибка:    {0}' -f $match.Groups[2].Value)
@@ -228,12 +237,17 @@ foreach ($side in @(
     Write-Host ('  динамики:  {0}' -f $match.Groups[4].Value)
 
     if ($RequireRealCamera) {
-        $camera = $match.Groups[1].Value
-
-        if ([string]::IsNullOrWhiteSpace($camera) -or $camera -match 'Тестовый узор') {
-            $failures += ('{0}: настоящая камера не использована (взято: "{1}")' -f $side.Name, $camera)
+        if ([string]::IsNullOrWhiteSpace($camera)) {
+            $failures += ('{0}: источник кадров не назван' -f $side.Name)
+        }
+        elseif ($camera -notmatch 'Тестовый узор') {
+            $realCameraSides++
         }
     }
+}
+
+if ($RequireRealCamera -and $realCameraSides -eq 0) {
+    $failures += 'ни один экземпляр не использовал настоящую камеру'
 }
 
 if ($failures.Count -eq 0) {
