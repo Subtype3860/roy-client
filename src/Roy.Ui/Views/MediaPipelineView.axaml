@@ -1,0 +1,44 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roy.Ui.Views.MediaPipelineView">
+
+    <Grid RowDefinitions="Auto,Auto,*" MaxWidth="860" HorizontalAlignment="Stretch">
+
+        <TextBlock Grid.Row="0" Text="Медиа-конвейер" Classes="h1" Margin="0,0,0,14" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
+            <Button Content="Прогнать конвейер" Command="{Binding RunCommand}" Classes="primary" MinHeight="40" />
+            <Button Content="Опубликовать пост с фото" Command="{Binding PublishCommand}" MinHeight="40" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2">
+            <StackPanel>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Этап конвейера" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding Stage}" FontSize="15" />
+                        <TextBlock Text="{Binding Status}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Результат" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding SourceInfo}" FontSize="13" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PhotoInfo}" FontSize="13" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PreviewInfo}" FontSize="13" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding HashInfo}" FontSize="13" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding ValidationInfo}" FontSize="13" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding TorrentInfo}" FontSize="13" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"
+                           TextWrapping="Wrap" Margin="0,4,0,8" />
+
+            </StackPanel>
+        </ScrollViewer>
+
+    </Grid>
+</UserControl>

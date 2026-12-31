@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Roy.Application/Roy.Application.csproj" />
+    <Project Path="src/Roy.Core/Roy.Core.csproj" />
+    <Project Path="src/Roy.Desktop/Roy.Desktop.csproj" />
+    <Project Path="src/Roy.Infrastructure/Roy.Infrastructure.csproj" />
+    <Project Path="src/Roy.Platform.Abstractions/Roy.Platform.Abstractions.csproj" />
+    <Project Path="src/Roy.Platform.Desktop/Roy.Platform.Desktop.csproj" />
+    <Project Path="src/Roy.Ui/Roy.Ui.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Roy.Core.Tests/Roy.Core.Tests.csproj" />
+  </Folder>
+</Solution>

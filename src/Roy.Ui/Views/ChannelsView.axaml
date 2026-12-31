@@ -1,0 +1,106 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roy.Ui.Views.ChannelsView">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+
+        <TextBlock Grid.Row="0" Text="Каналы" Classes="h1" Margin="0,0,0,14" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
+            <Button Content="← Назад" Command="{Binding CloseCommand}" />
+        </StackPanel>
+
+        <Border Grid.Row="2" Classes="card" Margin="0,0,0,12">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Мой канал" FontWeight="SemiBold" FontSize="15" />
+                <TextBlock Text="{Binding OwnChannelName}" FontSize="13" />
+                <TextBlock Text="{Binding OwnEpoch}" Classes="muted" FontSize="12" />
+
+                <TextBlock Text="Состав авторов" FontWeight="SemiBold" FontSize="13" />
+                <ItemsControl ItemsSource="{Binding Authors}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{Binding ShortKey}" Classes="muted" FontSize="12" />
+                                <TextBlock Grid.Column="1" Text="{Binding Role}" Classes="muted" FontSize="12" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="Публичный ключ автора (ed25519:…)" FontWeight="SemiBold" FontSize="13" />
+                <TextBox Text="{Binding AuthorKey}" PlaceholderText="ed25519:..." FontSize="13" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="Добавить автора" Command="{Binding AddAuthorCommand}" />
+                    <Button Content="Исключить автора" Command="{Binding ExcludeAuthorCommand}" />
+                </StackPanel>
+
+                <Button Content="Создать ссылку-приглашение автора" Command="{Binding CreateInviteCommand}" Classes="primary"
+                        HorizontalAlignment="Left" />
+                <TextBox Text="{Binding CreatedInviteLink}" IsReadOnly="True" FontSize="12"
+                         PlaceholderText="Ссылка появится здесь" />
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="3" Classes="card" Margin="0,0,0,12">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Подключение по инвайту" FontWeight="SemiBold" FontSize="15" />
+                <TextBox Text="{Binding InviteLink}" PlaceholderText="roy://join/..."
+                         FontSize="13" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="Подключиться" Command="{Binding ConnectCommand}" Classes="primary" />
+                    <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"
+                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource ForestBrush}"
+                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="4" Margin="0,12,0,0">
+            <StackPanel Spacing="12">
+                <TextBlock Text="Подписки" FontWeight="SemiBold" FontSize="15" />
+                <ItemsControl ItemsSource="{Binding Subscriptions}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Classes="card">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                                    <StackPanel Grid.Column="0" Spacing="4">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
+                                        <TextBlock Text="{Binding ShortId}" Classes="muted" FontSize="12" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Заблокировать"
+                                            Command="{Binding $parent[ItemsControl].DataContext.BlockCommand}"
+                                            CommandParameter="{Binding}" VerticalAlignment="Center" />
+                                    <Button Grid.Column="2" Content="Отписаться"
+                                            Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeCommand}"
+                                            CommandParameter="{Binding}" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="Заблокированные" FontWeight="SemiBold" FontSize="15" Margin="0,12,0,0" />
+                <ItemsControl ItemsSource="{Binding Blocked}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Classes="card">
+                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                    <TextBlock Grid.Column="0" Text="{Binding Label}" FontWeight="SemiBold" FontSize="13"
+                                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Target}" Classes="muted" FontSize="12"
+                                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <Button Grid.Column="2" Content="Разблокировать"
+                                            Command="{Binding $parent[ItemsControl].DataContext.UnblockCommand}"
+                                            CommandParameter="{Binding}" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+
+    </Grid>
+</UserControl>

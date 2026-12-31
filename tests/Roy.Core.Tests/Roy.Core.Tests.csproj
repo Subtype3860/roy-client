@@ -1,0 +1,34 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Roy.Core.Tests</RootNamespace>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Roy.Core\Roy.Core.csproj" />
+    <ProjectReference Include="..\..\src\Roy.Infrastructure\Roy.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Roy.Ui\Roy.Ui.csproj" />
+    <ProjectReference Include="..\..\src\Roy.Platform.Desktop\Roy.Platform.Desktop.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="TestVectors\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MonoTorrent" Version="3.0.2" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="ZXing.Net" Version="0.16.10" />
+  </ItemGroup>
+
+</Project>

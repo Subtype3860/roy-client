@@ -1,0 +1,247 @@
+using System.Text.Json.Nodes;
+using Roy.Core.Channels;
+using Roy.Core.Identity;
+using Roy.Core.Protocol;
+
+namespace Roy.Application.Abstractions;
+
+/// <summary>Генерация пар ключей Ed25519 и X25519.</summary>
+public interface IKeyGenerator
+{
+    IdentityKeyPair Generate();
+}
+
+/// <summary>Метаданные личности в локальном хранилище: открытые ключи и зашифрованный секрет.</summary>
+public sealed record IdentityMetadata(
+    string Fingerprint,
+    string ChannelId,
+    string Ed25519PublicKey,
+    string X25519PublicKey,
+    byte[] EncryptedSecret);
+
+/// <summary>Хранилище личности устройства (§5.3).</summary>
+public interface IIdentityVault
+{
+    Task<Identity> GetOrCreateAsync(CancellationToken cancellationToken = default);
+
+    Task<Identity?> LoadAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Экспорт личности по явному действию пользователя (ID-05, P0).</summary>
+    Task<IdentityExport> ExportAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Импорт личности с другого устройства (ID-05): две активные копии ключа запрещены,
+    /// поэтому импорт отклоняется, если такой ключ уже активен на устройстве.
+    /// </summary>
+    Task<IdentityImportResult> ImportAsync(IdentityKeyPart part, CancellationToken cancellationToken = default);
+}
+
+public sealed record IdentityExport(string Fingerprint, string ChannelId, byte[] EncryptedSecret);
+
+/// <summary>Результат импорта личности (ID-05).</summary>
+public sealed record IdentityImportResult(bool Imported, string? Error, string? Fingerprint = null, string? ChannelId = null);
+
+/// <summary>Локальное хранилище: личность, манифесты, события, настройки (§5.6, §7.2).</summary>
+public interface ILocalStore
+{
+    Task SaveIdentityAsync(IdentityMetadata metadata, CancellationToken cancellationToken = default);
+
+    Task<IdentityMetadata?> LoadIdentityAsync(CancellationToken cancellationToken = default);
+
+    Task SaveManifestAsync(ChannelManifest manifest, byte[] signature, CancellationToken cancellationToken = default);
+
+    Task<ChannelManifest?> LoadManifestAsync(string channelId, CancellationToken cancellationToken = default);
+
+    /// <summary>Подпись доверенного манифеста — признак конфликта равной эпохи (§5.4).</summary>
+    Task<byte[]?> LoadManifestSignatureAsync(string channelId, CancellationToken cancellationToken = default);
+
+    Task SaveEventAsync(SignedEvent evt, DateTimeOffset receivedAt, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<StoredEvent>> LoadEventsAsync(string channelId, CancellationToken cancellationToken = default);
+
+    /// <summary>Идентификаторы каналов, на которые устройство подписано.</summary>
+    Task<IReadOnlyList<string>> LoadSubscribedChannelsAsync(CancellationToken cancellationToken = default);
+
+    Task SubscribeAsync(string channelId, CancellationToken cancellationToken = default);
+
+    /// <summary>Отписка: канал скрывается из ленты, сохранённые данные не удаляются (CH-08).</summary>
+    Task UnsubscribeAsync(string channelId, CancellationToken cancellationToken = default);
+
+    /// <summary>Событие по идентификатору — для проверки эквивокации (§5.3).</summary>
+    Task<StoredEvent?> LoadEventAsync(string eventId, CancellationToken cancellationToken = default);
+
+    /// <summary>Помечает ранее сохранённые события автора как архив после исключения (AU-05).</summary>
+    Task ArchiveAuthorEventsAsync(string channelId, string author, CancellationToken cancellationToken = default);
+
+    /// <summary>Идентификаторы родителей события — для проверки циклов (§5.11).</summary>
+    Task<IReadOnlyList<string>> LoadParentIdsAsync(string channelId, string eventId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Событие того же автора с тем же счётчиком lamport, но другим id —
+    /// признак двух активных копий ключа (§5.4, ID-05).
+    /// </summary>
+    Task<StoredEvent?> LoadForkCandidateAsync(string channelId, string author, long lamport, CancellationToken cancellationToken = default);
+
+    /// <summary>Следующее значение счётчика Lamport для канала (§5.4).</summary>
+    Task<long> NextLamportAsync(string channelId, CancellationToken cancellationToken = default);
+
+    Task SetSettingAsync(string key, string value, CancellationToken cancellationToken = default);
+
+    Task<string?> GetSettingAsync(string key, CancellationToken cancellationToken = default);
+
+    /// <summary>Блокировка канала, автора или пира (CH-08).</summary>
+    Task SaveBlockAsync(ChannelBlock block, CancellationToken cancellationToken = default);
+
+    Task RemoveBlockAsync(string kind, string target, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ChannelBlock>> LoadBlocksAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Одноразовые приглашения авторов, выданные этим устройством (AU-03).</summary>
+    Task SaveAuthorInviteAsync(AuthorInviteGrant grant, CancellationToken cancellationToken = default);
+
+    Task<AuthorInviteGrant?> LoadAuthorInviteAsync(string nonce, CancellationToken cancellationToken = default);
+
+    Task UpdateAuthorInviteAsync(AuthorInviteGrant grant, CancellationToken cancellationToken = default);
+
+    /// <summary>Наблюдённые активации приглашений — признак одноразовости (AU-03).</summary>
+    Task SaveInviteActivationAsync(InviteActivation activation, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<InviteActivation>> LoadInviteActivationsAsync(string channelId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Событие в локальном хранилище: подпись, момент первого получения и признак архива (AU-05).</summary>
+public sealed record StoredEvent(SignedEvent Event, DateTimeOffset ReceivedAt, bool Archived = false);
+
+
+/// <summary>Результат конвертации фото: полноразмерный WebP, превью и хеши (§5.7).</summary>
+public sealed record PhotoConversionResult(
+    byte[] Photo,
+    byte[] Preview,
+    int Width,
+    int Height,
+    string Sha256,
+    string PreviewSha256);
+
+/// <summary>
+/// Конвейер конвертации медиа (§5.8): фото всегда перекодируется в статичный WebP,
+/// метаданные удаляются, превью готовится отдельно.
+/// </summary>
+public interface IMediaPipeline
+{
+    /// <summary>Конвертирует исходное фото в WebP и превью; null — файл не декодируется.</summary>
+    PhotoConversionResult? ConvertPhoto(byte[] source);
+}
+
+
+/// <summary>
+/// Локальное хранилище медиа: куски раздачи и собранные файлы (§5.6, §5.8).
+/// Файл попадает в кэш только после проверки по SHA-256 и валидации.
+/// </summary>
+public interface IMediaCache
+{
+    /// <summary>Сохраняет кусок раздачи.</summary>
+    void SavePiece(string mediaId, int index, byte[] data);
+
+    /// <summary>Читает кусок раздачи; null — куска нет.</summary>
+    byte[]? LoadPiece(string mediaId, int index);
+
+    /// <summary>Сохраняет собранный и проверенный файл.</summary>
+    void SaveFile(string mediaId, byte[] content);
+
+    /// <summary>Читает собранный файл; null — файла нет.</summary>
+    byte[]? LoadFile(string mediaId);
+}
+
+/// <summary>Время: системное для подписей и монотонное для receivedAt (§5.4).</summary>
+public interface IClock
+{
+    DateTimeOffset UtcNow { get; }
+
+    /// <summary>Монотонное время процесса, привязанное к системному в момент старта (§5.4).</summary>
+    DateTimeOffset MonotonicUtcNow { get; }
+}
+
+/// <summary>
+/// Транспорт синхронизации: приём и отдача событий канала (§5.5, §8.2).
+/// Реализация этапа 1 — обмен через локальный файл-обменник; libp2p подключается за этим портом.
+/// </summary>
+public interface ISyncTransport
+{
+    /// <summary>Готов ли транспорт к работе (есть ли доступные пиры).</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>Описание транспорта для интерфейса.</summary>
+    string Description { get; }
+
+    /// <summary>Отдаёт события подписчикам и сохраняет их для приёма другими узлами.</summary>
+    Task PublishAsync(SignedEvent evt, CancellationToken cancellationToken = default);
+
+    /// <summary>Забирает события, полученные от пиров, которых ещё нет локально.</summary>
+    Task<IReadOnlyList<SignedEvent>> ReceiveAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Виды сетевых сообщений (§8.2).</summary>
+public static class SyncMessageKinds
+{
+    /// <summary>Подписанное событие журнала или манифест.</summary>
+    public const string Event = "event";
+
+    /// <summary>Сводка известных идентификаторов событий — обмен сводками (§8.2, шаг 3).</summary>
+    public const string Summary = "summary";
+
+    /// <summary>Запрос недостающих событий, родителей или манифеста (§8.2, шаг 4).</summary>
+    public const string Request = "request";
+
+    /// <summary>Раздача медиа: предложения, запросы кусков и куски (§5.7, §8.5).</summary>
+    public const string Media = "media";
+
+    /// <summary>Сигналинг звонка 1:1: offer, answer и ICE-кандидаты (§5.10).</summary>
+    public const string Call = "call";
+}
+
+/// <summary>
+/// Сообщение сети: событие, сводка или запрос (§8.2).
+/// Sender — идентификатор пира-отправителя: сигналы звонка принимаются только
+/// от участников диалога (CA-03).
+/// </summary>
+public sealed record SyncMessage(string Kind, string Channel, JsonObject Payload, string? Sender = null);
+
+/// <summary>
+/// Транспорт с полноценной сетью libp2p (§5.5): собственный узел, точки входа, подписки на топики,
+/// публикация сводок и запросов недостающих данных.
+/// </summary>
+public interface INetworkSyncTransport : ISyncTransport
+{
+    /// <summary>Идентификатор узла в сети libp2p.</summary>
+    string PeerId { get; }
+
+    /// <summary>Адрес узла с идентификатором пира — точка входа для инвайтов (§8.1).</summary>
+    string ListenAddress { get; }
+
+    /// <summary>Запускает узел: прослушивание и маршрутизатор gossip (§8.2, шаг 1).</summary>
+    Task StartAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Добавляет точку входа пира: инвайт самодостаточен и несёт адреса (§8.1).</summary>
+    void AddPeer(string multiaddress);
+
+    /// <summary>Подписывается на топики канала (§8.2, шаг 2).</summary>
+    void SubscribeChannel(string channelId);
+
+    /// <summary>Отписывается от топиков канала.</summary>
+    void UnsubscribeChannel(string channelId);
+
+    /// <summary>Публикует сообщение в топик канала.</summary>
+    Task PublishMessageAsync(SyncMessage message, CancellationToken cancellationToken = default);
+
+    /// <summary>Забирает сообщения, полученные от пиров.</summary>
+    Task<IReadOnlyList<SyncMessage>> ReceiveMessagesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Подписка на сообщения по виду: сообщения такого вида не попадают в общую очередь,
+    /// а доставляются подписчику. Так сигналы звонка не забираются потоком синхронизации.
+    /// </summary>
+    IDisposable SubscribeMessages(string kind, Action<SyncMessage> handler);
+}
+
+/// <summary>Событие, принятое из сети: подпись и момент первого получения (§5.4).</summary>
+public sealed record InboundEvent(SignedEvent Event, DateTimeOffset ReceivedAt);

@@ -1,0 +1,9 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Roy.Core</RootNamespace>
+    <Description>Протокол, домен и правила «Роя». Без зависимостей и побочных эффектов.</Description>
+  </PropertyGroup>
+
+</Project>

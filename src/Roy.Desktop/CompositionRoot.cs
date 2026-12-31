@@ -1,0 +1,222 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using Roy.Application.Abstractions;
+using Roy.Application.UseCases;
+using Roy.Infrastructure.Crypto;
+using Roy.Infrastructure.Calls;
+using Roy.Platform.Abstractions;
+using Roy.Infrastructure.Media;
+using Roy.Infrastructure.Security;
+using Roy.Infrastructure.Storage;
+using Roy.Infrastructure.Sync;
+using Roy.Infrastructure.Time;
+using Roy.Platform.Desktop;
+using Roy.Ui.ViewModels;
+
+namespace Roy.Desktop;
+
+/// <summary>Сборка графа зависимостей для настольной головы.</summary>
+internal static class CompositionRoot
+{
+    public static MainWindowViewModel CreateMainWindowViewModel()
+    {
+        var paths = new DesktopAppPaths();
+        var secrets = DesktopSecretStore.Create(paths.DataDirectory);
+        var store = new LiteDbLocalStore(paths.DatabasePath);
+        var signer = new SodiumEd25519Signer();
+        var keys = new SodiumKeyGenerator();
+        var vault = new SodiumIdentityVault(keys, secrets, store);
+        var clock = new SystemClock();
+
+        // Сеть libp2p с gossipsub (§5.5, §8.2). Код приложения работает через ISyncTransport,
+        // поэтому смена транспорта не затрагивает прикладной слой.
+        var transport = new LibP2pSyncTransport(
+            listenPort: Roy.Ui.StartupOptions.ListenPort ?? 0,
+            listenHost: "0.0.0.0",
+            advertisedHost: Roy.Ui.StartupOptions.AdvertisedHost ?? AdvertisedHost());
+
+        var blocks = new BlockChannel(store, clock);
+        var bootstrap = new BootstrapIdentity(vault, store, signer, clock);
+        var feed = new ReadFeed(store);
+        var publish = new PublishTextPost(store, vault, signer, clock);
+        var acceptInvite = new AcceptInvite(store, signer, clock, vault, transport);
+        var unsubscribe = new UnsubscribeChannel(store);
+        var publishComment = new PublishComment(store, vault, signer, clock);
+        var readComments = new ReadComments(store);
+        var sync = new SyncChannelEvents(store, transport, signer, clock, transport);
+        var publishManifest = new PublishManifest(store, vault, signer, clock, transport);
+        var network = new NetworkBootstrap(transport, store, publishManifest, sync);
+        var manageAuthors = new ManageAuthors(store, vault, signer, clock, transport, blocks);
+        var createAuthorInvite = new CreateAuthorInvite(store, vault, signer, clock, transport);
+        var exportIdentity = new ExportIdentity(vault, signer, clock);
+        var importIdentity = new ImportIdentity(vault, signer);
+
+        // Медиа-конвейер (PoC этапа 0, §5.7–§5.8): конвертация, валидация, кэш и публикация.
+        var mediaConverter = new SkiaMediaPipeline();
+        var mediaCache = new FileMediaCache(paths.DataDirectory);
+        var publishMedia = new PublishMediaPost(store, vault, signer, clock, mediaConverter);
+
+        MainWindowViewModel? shell = null;
+
+        var comments = new CommentsViewModel(readComments, publishComment, () => shell?.BackToFeed());
+        var channels = new ChannelsViewModel(
+            acceptInvite,
+            unsubscribe,
+            feed,
+            createAuthorInvite,
+            manageAuthors,
+            blocks,
+            store,
+            vault,
+            () => shell?.BackToFeed());
+        var team = new TeamViewModel(store, vault, createAuthorInvite, () => shell?.BackToFeed());
+        var identity = new IdentityViewModel(exportIdentity, importIdentity, vault, () => shell?.BackToFeed());
+        var mediaPipelineView = new MediaPipelineViewModel(
+            mediaConverter,
+            publishMedia,
+            () => DemoImageFactory.CreateSamplePng());
+
+        // Модули захвата и вывода: платформенные адаптеры с запасными источниками (§4.2, §4.3).
+        var camera = CreateCamera();
+        var microphone = CreateMicrophone();
+        var speaker = CreateSpeaker();
+
+        // Звонок 1:1: два медиа-слота, сигналинг по P2P-каналу (§5.10, CA-01…CA-08).
+        var calls = new P2PCallService(
+            transport,
+            store,
+            store,
+            camera,
+            microphone,
+            speaker,
+            tracePath: Roy.Ui.StartupOptions.CallTracePath);
+        var callView = new CallViewModel(calls, store, store, camera, microphone);
+
+        var feedViewModel = new FeedViewModel(
+            feed,
+            async (channelId, postId, postText) =>
+            {
+                await comments.OpenAsync(channelId, postId, postText).ConfigureAwait(true);
+                shell?.ShowComments();
+            });
+
+        var composeViewModel = new ComposeViewModel(
+            publish,
+            async () => await feedViewModel.RefreshAsync().ConfigureAwait(true),
+            () => shell?.BackToFeed());
+
+        shell = new MainWindowViewModel(
+            bootstrap,
+            feedViewModel,
+            composeViewModel,
+            comments,
+            channels,
+            team,
+            identity,
+            mediaPipelineView,
+            callView,
+            calls,
+            sync,
+            network,
+            new DesktopChannelListSource(store));
+        return shell;
+    }
+
+    /// <summary>
+    /// Камера: устройство Windows, иначе — тестовый узор.
+    /// Найденное устройство дополнительно страхуется откатом на тестовый узор:
+    /// если система не даёт камеру открыть, об этом прямо сообщается в следе
+    /// и в интерфейсе, а не выдаётся узор за живую картинку (CA-08).
+    /// </summary>
+    private static ICameraCapture CreateCamera()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Перечисление камер идёт в фоне, поэтому решение о запасном источнике
+            // принимается при включении камеры, а не при запуске приложения.
+            return new FallbackCameraCapture(
+                new DesktopCameraCapture(),
+                new SyntheticCameraCapture(640, 360, "Тестовый узор (камера не открылась)"));
+        }
+
+        return new SyntheticCameraCapture(640, 360);
+    }
+
+    /// <summary>Микрофон: устройство Windows, иначе — тестовый сигнал.</summary>
+    private static IMicrophoneCapture CreateMicrophone()
+    {
+        if (OperatingSystem.IsWindows() && DesktopMicrophoneCapture.ProbeDevice())
+        {
+            return new DesktopMicrophoneCapture();
+        }
+
+        return new SyntheticMicrophoneCapture();
+    }
+
+    /// <summary>Вывод звука: устройство Windows, иначе — вывод без звука.</summary>
+    private static IAudioPlayback CreateSpeaker()
+    {
+        if (OperatingSystem.IsWindows() && DesktopAudioPlayback.ProbeDevice())
+        {
+            return new DesktopAudioPlayback();
+        }
+
+        return new SilentAudioPlayback();
+    }
+
+    /// <summary>
+    /// Адрес, который объявляется в инвайтах: адрес в локальной сети, иначе — loopback.
+    /// Инвайт самодостаточен, поэтому адрес должен быть достижим для второй стороны (§8.1).
+    /// </summary>
+    private static string AdvertisedHost()
+    {
+        try
+        {
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (adapter.OperationalStatus != OperationalStatus.Up
+                    || adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                {
+                    continue;
+                }
+
+                foreach (var unicast in adapter.GetIPProperties().UnicastAddresses)
+                {
+                    var address = unicast.Address;
+                    if (address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address))
+                    {
+                        return address.ToString();
+                    }
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Определение адреса не должно мешать запуску приложения.
+        }
+
+        return "127.0.0.1";
+    }
+}
+
+/// <summary>Список каналов для навигации широкой раскладки (§9.6).</summary>
+internal sealed class DesktopChannelListSource : IChannelListSource
+{
+    private readonly ILocalStore _store;
+
+    public DesktopChannelListSource(ILocalStore store) => _store = store;
+
+    public async Task<IReadOnlyList<ChannelNavItem>> ListAsync()
+    {
+        var result = new List<ChannelNavItem>();
+
+        foreach (var channelId in await _store.LoadSubscribedChannelsAsync().ConfigureAwait(false))
+        {
+            var manifest = await _store.LoadManifestAsync(channelId).ConfigureAwait(false);
+            result.Add(new ChannelNavItem(channelId, manifest?.Name ?? channelId));
+        }
+
+        return result;
+    }
+}

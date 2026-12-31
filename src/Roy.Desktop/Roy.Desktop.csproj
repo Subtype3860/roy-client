@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Roy.Desktop</RootNamespace>
+    <Description>Настольная голова клиента (Windows, Linux, macOS).</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Roy.Ui\Roy.Ui.csproj" />
+    <ProjectReference Include="..\Roy.Application\Roy.Application.csproj" />
+    <ProjectReference Include="..\Roy.Infrastructure\Roy.Infrastructure.csproj" />
+    <ProjectReference Include="..\Roy.Platform.Desktop\Roy.Platform.Desktop.csproj" />
+  </ItemGroup>
+
+</Project>

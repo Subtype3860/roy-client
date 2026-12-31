@@ -1,0 +1,148 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roy.Ui.Views.CallView">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" MaxWidth="1180" HorizontalAlignment="Stretch">
+
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+            <TextBlock Grid.Column="0" Text="Звонок" Classes="h1" />
+            <TextBlock Grid.Column="1" Text="{Binding StateText}" Classes="muted"
+                       VerticalAlignment="Center" FontSize="13" />
+        </Grid>
+
+        <!-- Выбор собеседника: каталог пиров и добавление по адресу (§8.1). -->
+        <Border Grid.Row="1" Classes="card" IsVisible="{Binding IsIdle}">
+            <StackPanel Spacing="12">
+
+                <TextBlock Text="Кому звонить" FontWeight="SemiBold" FontSize="15" />
+
+                <ComboBox ItemsSource="{Binding Peers}" SelectedItem="{Binding SelectedPeer}"
+                          HorizontalAlignment="Stretch" MinHeight="48"
+                          PlaceholderText="Выберите собеседника">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Name}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Пир появляется в каталоге из инвайта или из входящего звонка. Можно добавить его вручную по адресу." />
+
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBox Grid.Column="0" Text="{Binding PeerAddress}"
+                             PlaceholderText="Адрес пира: /ip4/127.0.0.1/tcp/9000/p2p/…" />
+                    <TextBox Grid.Column="1" Text="{Binding PeerName}" PlaceholderText="Имя" Margin="8,0,0,0" />
+                    <Button Grid.Column="2" Content="Добавить" Command="{Binding AddPeerCommand}"
+                            Margin="8,0,0,0" MinHeight="48" />
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="Видеозвонок" Command="{Binding StartVideoCallCommand}"
+                            Classes="primary" MinHeight="48" MinWidth="150" />
+                    <Button Content="Аудиозвонок" Command="{Binding StartAudioCallCommand}"
+                            MinHeight="48" MinWidth="150" />
+                    <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="48" />
+                </StackPanel>
+
+            </StackPanel>
+        </Border>
+
+        <!-- Экран 11: входящий вызов (CA-01). -->
+        <Border Grid.Row="1" Classes="card" IsVisible="{Binding HasIncomingCall}"
+                Background="{StaticResource ForestBrush}">
+            <StackPanel Spacing="12">
+                <TextBlock Text="Входящий видеозвонок" FontWeight="SemiBold" FontSize="15" Foreground="White" />
+                <TextBlock Text="{Binding IncomingCall.PeerName}" FontSize="22" Foreground="White" FontFamily="Georgia" />
+                <TextBlock Text="{Binding IncomingCall.PeerRole}" Foreground="#9FB0A6" FontSize="13" />
+                <TextBlock Text="Соединение защищено DTLS-SRTP: медиа недоступно третьим лицам."
+                           Foreground="#9FB0A6" FontSize="12" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="Отклонить" Command="{Binding RejectCallCommand}"
+                            Foreground="#E4583F" MinHeight="48" MinWidth="140" />
+                    <Button Content="Только звук" Command="{Binding AcceptAudioCallCommand}"
+                            Foreground="White" MinHeight="48" MinWidth="140" />
+                    <Button Content="Принять видео" Command="{Binding AcceptVideoCallCommand}"
+                            Background="{StaticResource LimeBrush}" Foreground="{StaticResource ForestBrush}"
+                            MinHeight="48" MinWidth="170" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Экран 12: активный звонок (CA-07). -->
+        <Grid Grid.Row="1" IsVisible="{Binding IsInCall}" RowDefinitions="*,Auto">
+            <Border Grid.Row="0" Background="#0E1A13" CornerRadius="12" MinHeight="320">
+                <Grid>
+                    <Image Source="{Binding RemoteVideo}" Stretch="Uniform"
+                           HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                    <TextBlock Text="Видео собеседника появится, когда поток пойдёт"
+                               IsVisible="{Binding NoRemoteVideo}"
+                               Foreground="#9FB0A6" FontSize="13"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+                    <Border Background="#13241B" CornerRadius="10" Padding="6"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12">
+                        <StackPanel Spacing="4">
+                            <Image Source="{Binding LocalPreview}" Stretch="Uniform"
+                                   Width="168" Height="112" />
+                            <TextBlock Text="Локальное превью" Foreground="#9FB0A6" FontSize="11"
+                                       HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,12,0,0">
+                <Button Content="{Binding MicrophoneLabel}" Command="{Binding ToggleMicrophoneCommand}" MinHeight="48" MinWidth="160" />
+                <Button Content="{Binding CameraLabel}" Command="{Binding ToggleCameraCommand}" MinHeight="48" MinWidth="160" />
+                <Button Content="{Binding SpeakerLabel}" Command="{Binding ToggleSpeakerCommand}" MinHeight="48" MinWidth="160" />
+                <Button Content="Повернуть" Command="{Binding RotateCameraCommand}" MinHeight="48" MinWidth="140" />
+                <Button Content="Завершить" Command="{Binding EndCallCommand}" MinHeight="48" MinWidth="140"
+                        Foreground="#E4583F" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Итог звонка. -->
+        <Border Grid.Row="1" Classes="card" IsVisible="{Binding IsFinished}">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{Binding StateText}" FontWeight="SemiBold" FontSize="15" />
+                <TextBlock Text="{Binding Status.Error}" Classes="muted" FontSize="13" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <!-- Состояние звонка: имя, таймер, качество (CA-07). -->
+        <Border Grid.Row="2" Classes="card" Margin="0,12,0,0" IsVisible="{Binding IsInCall}">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBlock Grid.Column="0" Text="{Binding Status.PeerName}" FontSize="15" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="1" Text="{Binding DurationText}" FontSize="15" FontWeight="SemiBold"
+                           VerticalAlignment="Center" Margin="0,0,16,0" />
+                <TextBlock Grid.Column="2" Text="{Binding Status.Quality}" Classes="muted" FontSize="12"
+                           VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <TextBlock Grid.Row="3" Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"
+                   TextWrapping="Wrap" Margin="0,4,0,8" IsVisible="{Binding HasError}" />
+
+        <!-- Журнал звонков (CA-09). -->
+        <Border Grid.Row="4" Classes="card" Margin="0,12,0,0">
+            <StackPanel Spacing="8">
+                <TextBlock Text="Журнал звонков" FontWeight="SemiBold" FontSize="15" />
+                <ScrollViewer MaxHeight="140">
+                    <ItemsControl ItemsSource="{Binding History}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+                                    <TextBlock Grid.Column="0" Text="{Binding TimeText}"
+                                               FontSize="12" Margin="0,0,12,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Summary}" FontSize="12" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+
+    </Grid>
+</UserControl>

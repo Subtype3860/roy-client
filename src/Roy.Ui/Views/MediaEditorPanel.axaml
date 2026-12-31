@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roy.Ui.Views.MediaEditorPanel">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="540">
+    <StackPanel Spacing="12">
+
+        <TextBlock Text="Медиаредактор" FontWeight="SemiBold" FontSize="17" />
+        <TextBlock Text="{Binding AttachmentName}" Classes="muted" FontSize="12" />
+
+        <Canvas Width="320" Height="240" Background="#20262C" HorizontalAlignment="Left">
+            <TextBlock Canvas.Left="12" Canvas.Top="12" Text="предпросмотр" Foreground="#9FB0A6" FontSize="12" />
+            <Border Canvas.Left="{Binding PreviewLeft}" Canvas.Top="{Binding PreviewTop}"
+                    Width="{Binding PreviewCropWidth}" Height="{Binding PreviewCropHeight}"
+                    BorderBrush="{StaticResource LimeBrush}" BorderThickness="2" />
+        </Canvas>
+
+        <StackPanel IsVisible="{Binding IsVideo}" Spacing="4">
+            <TextBlock Text="Обрезка по времени" FontSize="13" />
+            <Slider Minimum="0" Maximum="30" Value="{Binding TrimStart}" />
+            <Slider Minimum="0" Maximum="30" Value="{Binding TrimEnd}" />
+            <TextBlock Text="{Binding TrimLabel}" Classes="muted" FontSize="12" />
+        </StackPanel>
+
+        <WrapPanel>
+            <Button Content="↺ Повернуть" Command="{Binding RotateLeftCommand}" Margin="0,0,8,8" />
+            <Button Content="↻ Повернуть" Command="{Binding RotateRightCommand}" Margin="0,0,8,8" />
+            <Button Content="＋ Масштаб" Command="{Binding ZoomInCommand}" Margin="0,0,8,8" />
+            <Button Content="－ Масштаб" Command="{Binding ZoomOutCommand}" Margin="0,0,8,8" />
+            <Button Content="Кадр влево" Command="{Binding CropLeftByCommand}" Margin="0,0,8,8" />
+            <Button Content="Кадр вверх" Command="{Binding CropUpByCommand}" Margin="0,0,8,8" />
+            <CheckBox Content="Без звука" IsChecked="{Binding Muted}" IsVisible="{Binding IsVideo}"
+                      VerticalAlignment="Center" Margin="0,0,8,8" />
+        </WrapPanel>
+
+        <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="12" />
+
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Content="Сброс" Command="{Binding ResetCommand}" />
+            <Button Content="Применить" Command="{Binding ApplyCommand}" Classes="primary" />
+            <Button Content="Отмена" Command="{Binding RequestCancelCommand}" />
+        </StackPanel>
+
+        <Border Background="{StaticResource LimeSoftBrush}" CornerRadius="10" Padding="12"
+                IsVisible="{Binding ShowCancelConfirm}">
+            <StackPanel Spacing="8">
+                <TextBlock Text="Отменить изменения?" FontWeight="SemiBold" FontSize="14" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="Да, отменить" Command="{Binding ConfirmCancelCommand}" />
+                    <Button Content="Нет, продолжить" Command="{Binding KeepEditingCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+    </StackPanel>
+    </ScrollViewer>
+</UserControl>

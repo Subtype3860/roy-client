@@ -1,0 +1,96 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Roy.Ui.Controls"
+             x:Class="Roy.Ui.Views.TeamView">
+
+    <Grid RowDefinitions="Auto,Auto,*" MaxWidth="860" HorizontalAlignment="Stretch">
+
+        <TextBlock Grid.Row="0" Text="Команда" Classes="h1" Margin="0,0,0,14" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
+            <Button Content="← Назад" Command="{Binding CloseCommand}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2">
+            <StackPanel>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Канал" FontWeight="SemiBold" FontSize="15" />
+                        <ItemsControl ItemsSource="{Binding Channels}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding Label}"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                            Command="{Binding $parent[ItemsControl].DataContext.SelectChannelCommand}"
+                                            CommandParameter="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Участники" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding SelectedChannelName}" Classes="muted" FontSize="12" />
+                        <ItemsControl ItemsSource="{Binding Members}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                                        <StackPanel Grid.Column="0" Spacing="2">
+                                            <TextBlock Text="{Binding ShortKey}" FontSize="13" />
+                                            <TextBlock Text="{Binding RoleName}" Classes="muted" FontSize="12" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="владелец" Classes="muted" FontSize="12"
+                                                   VerticalAlignment="Center"
+                                                   IsVisible="{Binding IsOwner}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Права ролей" FontWeight="SemiBold" FontSize="15" />
+                        <ItemsControl ItemsSource="{Binding Rights}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="140,*">
+                                        <TextBlock Grid.Column="0" Text="{Binding Role}" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Description}" FontSize="13" TextWrapping="Wrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Приглашение автора" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                   Text="Одноразовая ссылка для «Моего канала»: 24 часа, первая активация привязывает приглашение к устройству (AU-03)." />
+                        <Button Content="Создать ссылку-приглашение" Command="{Binding CreateInviteCommand}"
+                                Classes="primary" HorizontalAlignment="Left" />
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16"
+                              IsVisible="{Binding InviteLink, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <controls:QrCodeView Grid.Column="0" Text="{Binding InviteLink}" Width="170" Height="170" />
+                            <TextBox Grid.Column="1" Text="{Binding InviteLink}" IsReadOnly="True" FontSize="11"
+                                     AcceptsReturn="True" TextWrapping="Wrap" Height="120" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource ForestBrush}"
+                           TextWrapping="Wrap" Margin="0,4,0,8" />
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,12" />
+
+            </StackPanel>
+        </ScrollViewer>
+
+    </Grid>
+</UserControl>

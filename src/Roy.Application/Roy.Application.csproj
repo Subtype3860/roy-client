@@ -1,0 +1,14 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Roy.Application</RootNamespace>
+    <Description>Сценарии приложения и порты инфраструктуры. Зависит только от ядра и контрактов платформы.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Roy.Core\Roy.Core.csproj" />
+    <ProjectReference Include="..\Roy.Platform.Abstractions\Roy.Platform.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

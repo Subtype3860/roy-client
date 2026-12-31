@@ -1,0 +1,95 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Roy.Ui.Controls"
+             x:Class="Roy.Ui.Views.IdentityView">
+
+    <Grid RowDefinitions="Auto,Auto,*" MaxWidth="860" HorizontalAlignment="Stretch">
+
+        <TextBlock Grid.Row="0" Text="Личность устройства" Classes="h1" Margin="0,0,0,14" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
+            <Button Content="← Назад" Command="{Binding CloseCommand}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2">
+            <StackPanel>
+
+                <Border Classes="card">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <controls:QrCodeView Grid.Column="0" Text="{Binding PublicKeyQr}"
+                                             Width="190" Height="190" Margin="0,0,18,0" />
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Text="Полный публичный ключ" FontWeight="SemiBold" FontSize="15" />
+                            <TextBlock Text="{Binding ShortFingerprint}" FontSize="22" FontFamily="Georgia" />
+                            <TextBlock Text="{Binding Fingerprint}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ChannelId}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                            <TextBlock Text="QR содержит тот же ключ: отпечаток Ed25519 и ключ X25519 (ID-02)."
+                                       Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Резервная копия ключа" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                   Text="Перенос в двух частях: часть 1 — ключ, часть 2 — подпись владельца. Без сервера и без мнемонической фразы (ID-05)." />
+                        <TextBox Text="{Binding Passphrase}" PlaceholderText="Кодовая фраза (необязательно)" PasswordChar="•" />
+                        <Button Content="Создать две части" Command="{Binding ExportCommand}" Classes="primary"
+                                HorizontalAlignment="Left" />
+
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" IsVisible="{Binding ExportKeyPart, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <controls:QrCodeView Grid.Column="0" Text="{Binding ExportKeyPart}"
+                                                 Width="170" Height="170" />
+                            <StackPanel Grid.Column="1" Spacing="6">
+                                <TextBlock Text="Часть 1 — ключ" FontWeight="SemiBold" FontSize="13" />
+                                <TextBox Text="{Binding ExportKeyPart}" IsReadOnly="True" FontSize="11" Height="110"
+                                         AcceptsReturn="True" TextWrapping="Wrap" />
+                                <Button Content="Скопировать часть 1" Click="OnCopyKeyPart" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" IsVisible="{Binding ExportSignaturePart, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <controls:QrCodeView Grid.Column="0" Text="{Binding ExportSignaturePart}"
+                                                 Width="170" Height="170" />
+                            <StackPanel Grid.Column="1" Spacing="6">
+                                <TextBlock Text="Часть 2 — подпись владельца" FontWeight="SemiBold" FontSize="13" />
+                                <TextBox Text="{Binding ExportSignaturePart}" IsReadOnly="True" FontSize="11" Height="110"
+                                         AcceptsReturn="True" TextWrapping="Wrap" />
+                                <Button Content="Скопировать часть 2" Click="OnCopySignaturePart" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Импорт личности" FontWeight="SemiBold" FontSize="15" />
+                        <TextBox Text="{Binding ImportKeyPart}" PlaceholderText="Часть 1 — ключ (roy://key/…)"
+                                 AcceptsReturn="True" FontSize="12" Height="90" />
+                        <TextBox Text="{Binding ImportSignaturePart}" PlaceholderText="Часть 2 — подпись (roy://keysig/…)"
+                                 AcceptsReturn="True" FontSize="12" Height="90" />
+                        <Button Content="Проверить части" Command="{Binding PreviewImportCommand}" HorizontalAlignment="Left" />
+
+                        <Border Background="{DynamicResource LimeSoftBrush}" CornerRadius="10" Padding="12"
+                                IsVisible="{Binding ImportWarning, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <TextBlock Text="{Binding ImportWarning}" TextWrapping="Wrap" FontSize="13" />
+                        </Border>
+
+                        <CheckBox Content="Прежнее устройство выведено из использования"
+                                  IsChecked="{Binding PreviousDeviceDecommissioned}" />
+                        <Button Content="Импортировать личность" Command="{Binding ImportCommand}" Classes="primary"
+                                HorizontalAlignment="Left" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource ForestBrush}"
+                           TextWrapping="Wrap" Margin="0,4,0,8" />
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,12" />
+
+            </StackPanel>
+        </ScrollViewer>
+
+    </Grid>
+</UserControl>

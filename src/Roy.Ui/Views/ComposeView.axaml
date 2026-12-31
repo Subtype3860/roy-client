@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:Roy.Ui.Views"
+             x:Class="Roy.Ui.Views.ComposeView">
+
+    <Grid>
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto" MaxWidth="720" HorizontalAlignment="Stretch">
+
+            <TextBlock Grid.Row="0" Text="{StaticResource ComposeTitle}" Classes="h1" Margin="0,0,0,14" />
+
+            <TextBox Grid.Row="1" Text="{Binding Text}" AcceptsReturn="True" Height="190"
+                     FontSize="15" PlaceholderText="{StaticResource ComposeWatermark}" />
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10" Margin="0,16,0,0">
+                <Button Content="＋ Фото" Command="{Binding AddPhotoCommand}" />
+                <Button Content="＋ Видео" Command="{Binding AddVideoCommand}" />
+                <Button Content="{StaticResource Publish}" Command="{Binding PublishCommand}" Classes="primary" MinHeight="40" />
+                <Button Content="{StaticResource Cancel}" Command="{Binding CancelCommand}" MinHeight="40" />
+            </StackPanel>
+
+            <ItemsControl Grid.Row="3" ItemsSource="{Binding Attachments}" Margin="0,12,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Classes="card" Margin="0,0,0,8">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                                <Border Grid.Column="0" Width="44" Height="44" CornerRadius="8"
+                                        Background="{StaticResource LimeSoftBrush}" Margin="0,0,12,0" />
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" FontSize="14" />
+                                    <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="12" />
+                                </StackPanel>
+                                <Button Grid.Column="2" Content="Редактировать" Margin="8,0,8,0"
+                                        Command="{Binding $parent[ItemsControl].DataContext.EditAttachmentCommand}"
+                                        CommandParameter="{Binding}" />
+                                <Button Grid.Column="3" Content="Удалить"
+                                        Command="{Binding $parent[ItemsControl].DataContext.RemoveAttachmentCommand}"
+                                        CommandParameter="{Binding}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+        </Grid>
+
+        <!-- Медиаредактор: панель поверх редактора новости (§9.7). -->
+        <Border Background="#77000000" Padding="24" IsVisible="{Binding IsEditorOpen}">
+            <Border Classes="card" Width="640" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <views:MediaEditorPanel DataContext="{Binding Editor}" />
+            </Border>
+        </Border>
+    </Grid>
+</UserControl>

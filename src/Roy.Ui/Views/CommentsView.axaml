@@ -1,0 +1,51 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roy.Ui.Views.CommentsView">
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+        <Border Grid.Row="0" Background="{StaticResource CardBrush}" CornerRadius="12" Padding="16" Margin="0,0,0,12">
+            <StackPanel Spacing="6">
+                <TextBlock Text="Новость" FontSize="12" Classes="muted" />
+                <TextBlock Text="{Binding PostText}" TextWrapping="Wrap" FontSize="15" LineHeight="22" />
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+            <Button Content="← Назад" Command="{Binding CloseCommand}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2">
+            <ItemsControl ItemsSource="{Binding Items}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Classes="card">
+                            <StackPanel Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Border Width="26" Height="26" CornerRadius="7" Background="{Binding AccentColor}" />
+                                    <TextBlock Text="{Binding AuthorLabel}" FontSize="13" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding TimeLabel}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                                    <Border Classes="chip" IsVisible="{Binding IsChannelAuthor}">
+                                        <TextBlock Text="автор канала" FontSize="11" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="14" LineHeight="20" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="3" Spacing="8" Margin="0,12,0,0">
+            <TextBox Text="{Binding Input}" AcceptsReturn="True" Height="90"
+                     FontSize="14" PlaceholderText="Ваш комментарий" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button Content="Отправить" Command="{Binding SendCommand}" Classes="primary" />
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"
+                           TextWrapping="Wrap" VerticalAlignment="Center" />
+            </StackPanel>
+        </StackPanel>
+
+    </Grid>
+</UserControl>

@@ -1,0 +1,17 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Локализация: все строки интерфейса — через ресурсы (§4.1, §10.5). -->
+    <x:String x:Key="AppTitle">Рой</x:String>
+    <x:String x:Key="FeedTitle">Лента</x:String>
+    <x:String x:Key="AllChannels">Все</x:String>
+    <x:String x:Key="MyChannel">Мой канал</x:String>
+    <x:String x:Key="NewPost">＋ Новость</x:String>
+    <x:String x:Key="ComposeTitle">Новая новость</x:String>
+    <x:String x:Key="ComposeWatermark">Что нового?</x:String>
+    <x:String x:Key="Publish">Опубликовать</x:String>
+    <x:String x:Key="Cancel">Отмена</x:String>
+    <x:String x:Key="EmptyFeed">Подписок пока нет. Подключите канал по ссылке или QR — лента появится после синхронизации.</x:String>
+    <x:String x:Key="Comments">0</x:String>
+
+</ResourceDictionary>

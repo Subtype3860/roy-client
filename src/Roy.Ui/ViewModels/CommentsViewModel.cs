@@ -1,0 +1,127 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Roy.Application.UseCases;
+using Roy.Core.Identity;
+using Roy.Core.Protocol;
+
+namespace Roy.Ui.ViewModels;
+
+/// <summary>Экран комментариев к новости (CM-01, CM-02).</summary>
+public sealed partial class CommentsViewModel : ViewModelBase
+{
+    private readonly ReadComments _readComments;
+    private readonly PublishComment _publishComment;
+    private readonly Action? _onClose;
+
+    private string _postId = string.Empty;
+    private string _channelId = string.Empty;
+    private string _postText = string.Empty;
+
+    [ObservableProperty]
+    private string _input = string.Empty;
+
+    [ObservableProperty]
+    private string? _errorMessage;
+
+    [ObservableProperty]
+    private bool _isEmpty = true;
+
+    public CommentsViewModel(
+        ReadComments readComments,
+        PublishComment publishComment,
+        Action? onClose = null)
+    {
+        _readComments = readComments;
+        _publishComment = publishComment;
+        _onClose = onClose;
+    }
+
+    public ObservableCollection<CommentRow> Items { get; } = [];
+
+    /// <summary>Текст новости, к которой открыт экран (карточка поста).</summary>
+    public string PostText
+    {
+        get => _postText;
+        private set => SetProperty(ref _postText, value);
+    }
+
+    public async Task OpenAsync(string channelId, string postId, string postText)
+    {
+        _channelId = channelId;
+        _postId = postId;
+        PostText = postText;
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    [RelayCommand]
+    public async Task RefreshAsync()
+    {
+        Items.Clear();
+        var comments = await _readComments.RunAsync(_channelId, _postId).ConfigureAwait(true);
+        foreach (var comment in comments)
+        {
+            Items.Add(CommentRow.From(comment));
+        }
+
+        IsEmpty = Items.Count == 0;
+    }
+
+    [RelayCommand]
+    private async Task SendAsync()
+    {
+        ErrorMessage = null;
+        try
+        {
+            await _publishComment.RunInChannelAsync(_postId, Input, _channelId).ConfigureAwait(true);
+            Input = string.Empty;
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+    }
+
+    [RelayCommand]
+    private void Close() => _onClose?.Invoke();
+}
+
+/// <summary>Строка комментария: автор, время, признак «автор канала» (§9.2, экран 03).</summary>
+public sealed class CommentRow
+{
+    public required string AuthorLabel { get; init; }
+
+    public required string Text { get; init; }
+
+    public required string TimeLabel { get; init; }
+
+    public required bool IsChannelAuthor { get; init; }
+
+    public required string AccentColor { get; init; }
+
+    public static CommentRow From(CommentItem item) => new()
+    {
+        AuthorLabel = item.AuthorFingerprint,
+        Text = item.Text,
+        TimeLabel = item.CreatedAt.ToLocalTime().ToString("d MMM yyyy, HH:mm"),
+        IsChannelAuthor = item.IsChannelAuthor,
+        AccentColor = AccentFor(item.AuthorFingerprint),
+    };
+
+    private static string AccentFor(string fingerprint)
+    {
+        try
+        {
+            var body = fingerprint.StartsWith(KeyFingerprint.Prefix, StringComparison.Ordinal)
+                ? fingerprint[KeyFingerprint.Prefix.Length..]
+                : fingerprint;
+
+            return Identicon.FromPublicKey(Hashing.Base32Decode(body)).ForegroundHex;
+        }
+        catch (FormatException)
+        {
+            return "#C9F36C";
+        }
+    }
+}

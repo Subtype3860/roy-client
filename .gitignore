@@ -1,0 +1,36 @@
+# Build
+bin/
+obj/
+[Bb]in/
+[Oo]bj/
+/artifacts/
+*.user
+*.suo
+.vs/
+.idea/
+.vscode/
+
+# Avalonia
+**/Assets/*.ico.bak
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets
+*.pfx
+*.p12
+*.keystore
+
+# Локальные артефакты: снимки экрана, записи прогонов и диагностика
+docs/screenshots/
+docs/artifacts/
+build/camera-probe/
+# Локальные данные приложения и тестовые артефакты
+.localdata/
+test-data/
+build/.call-p2p/
+build/.call-ui/
+build/call-tmp/
+*.db
+*.db-log

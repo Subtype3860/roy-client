@@ -1,0 +1,714 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LiteDB;
+using Roy.Application.Abstractions;
+using Roy.Core.Channels;
+using Roy.Core.Protocol;
+
+namespace Roy.Infrastructure.Storage;
+
+/// <summary>
+/// Локальное хранилище на LiteDB (§5.6, §7.2). Шифрование at rest на уровне коллекций — пункт PoC
+/// этапа 0 (Q-10); секреты шифруются отдельно платформенным хранилищем.
+/// </summary>
+public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistoryStore, IDisposable
+{
+    private readonly LiteDatabase _database;
+
+    public LiteDbLocalStore(string databasePath)
+    {
+        var directory = Path.GetDirectoryName(databasePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        // Собственный BsonMapper на каждый экземпляр: глобальный BsonMapper LiteDB не
+        // потокобезопасен, и при параллельном создании баз типы регистрируются с гонкой.
+        _database = new LiteDatabase(
+            new ConnectionString
+            {
+                Filename = databasePath,
+                Connection = ConnectionType.Direct,
+            },
+            new BsonMapper());
+    }
+
+    private ILiteCollection<IdentityDoc> Identities => _database.GetCollection<IdentityDoc>("identity");
+
+    private ILiteCollection<ManifestDoc> Manifests => _database.GetCollection<ManifestDoc>("manifests");
+
+    private ILiteCollection<EventDoc> Events => _database.GetCollection<EventDoc>("events");
+
+    private ILiteCollection<SubscriptionDoc> Subscriptions => _database.GetCollection<SubscriptionDoc>("subscriptions");
+
+    private ILiteCollection<SettingDoc> Settings => _database.GetCollection<SettingDoc>("settings");
+
+    private ILiteCollection<ConflictDoc> Conflicts => _database.GetCollection<ConflictDoc>("conflicts");
+
+    private ILiteCollection<BlockDoc> Blocks => _database.GetCollection<BlockDoc>("blocks");
+
+    private ILiteCollection<AuthorInviteDoc> AuthorInvites => _database.GetCollection<AuthorInviteDoc>("authorInvites");
+
+    private ILiteCollection<InviteActivationDoc> InviteActivations => _database.GetCollection<InviteActivationDoc>("inviteActivations");
+
+    /// <summary>Каталог пиров для звонков (§8.1).</summary>
+    private ILiteCollection<PeerDoc> Peers => _database.GetCollection<PeerDoc>("peers");
+
+    /// <summary>Журнал звонков (CA-09).</summary>
+    private ILiteCollection<CallHistoryDoc> CallHistory => _database.GetCollection<CallHistoryDoc>("callHistory");
+
+    public Task SaveIdentityAsync(IdentityMetadata metadata, CancellationToken cancellationToken = default)
+    {
+        Identities.Upsert(new IdentityDoc
+        {
+            Id = "self",
+            Fingerprint = metadata.Fingerprint,
+            ChannelId = metadata.ChannelId,
+            Ed25519PublicKey = metadata.Ed25519PublicKey,
+            X25519PublicKey = metadata.X25519PublicKey,
+            EncryptedSecret = metadata.EncryptedSecret,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IdentityMetadata?> LoadIdentityAsync(CancellationToken cancellationToken = default)
+    {
+        var doc = Identities.FindById("self");
+        if (doc is null)
+        {
+            return Task.FromResult<IdentityMetadata?>(null);
+        }
+
+        return Task.FromResult<IdentityMetadata?>(new IdentityMetadata(
+            doc.Fingerprint,
+            doc.ChannelId,
+            doc.Ed25519PublicKey,
+            doc.X25519PublicKey,
+            doc.EncryptedSecret));
+    }
+
+    public Task SaveManifestAsync(ChannelManifest manifest, byte[] signature, CancellationToken cancellationToken = default)
+    {
+        Manifests.Upsert(new ManifestDoc
+        {
+            Id = manifest.Channel + ":" + manifest.Epoch,
+            ChannelId = manifest.Channel,
+            Epoch = manifest.Epoch,
+            OwnerEd25519 = manifest.Owner.Ed25519PublicKey,
+            PayloadJson = CanonicalJson.SerializeToString(manifest.BuildPayload()),
+            Signature = signature,
+            CreatedAt = manifest.CreatedAt,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    public Task<ChannelManifest?> LoadManifestAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        var doc = Manifests.FindAll()
+            .Where(x => string.Equals(x.ChannelId, channelId, StringComparison.Ordinal))
+            .OrderByDescending(x => x.Epoch)
+            .FirstOrDefault();
+
+        if (doc is null)
+        {
+            return Task.FromResult<ChannelManifest?>(null);
+        }
+
+        var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
+        if (payload is null)
+        {
+            return Task.FromResult<ChannelManifest?>(null);
+        }
+
+        var authors = new List<ManifestAuthor>();
+        if (payload["authors"] is JsonArray authorArray)
+        {
+            foreach (var node in authorArray)
+            {
+                if (node is JsonObject author)
+                {
+                    authors.Add(new ManifestAuthor(
+                        author["ed25519"]?.GetValue<string>() ?? string.Empty,
+                        author["x25519"]?.GetValue<string>() ?? string.Empty,
+                        author["role"]?.GetValue<string>() ?? ManifestRoles.Author));
+                }
+            }
+        }
+
+        var owner = payload["owner"]?.AsObject();
+
+        return Task.FromResult<ChannelManifest?>(new ChannelManifest(
+            payload["channel"]?.GetValue<string>() ?? channelId,
+            payload["v"]?.GetValue<int>() ?? ProtocolVersion.Current,
+            payload["epoch"]?.GetValue<int>() ?? 1,
+            new ManifestOwner(
+                owner?["ed25519"]?.GetValue<string>() ?? string.Empty,
+                owner?["x25519"]?.GetValue<string>() ?? string.Empty),
+            payload["name"]?.GetValue<string>() ?? string.Empty,
+            payload["description"]?.GetValue<string>() ?? string.Empty,
+            payload["identiconSeed"]?.GetValue<string>() ?? string.Empty,
+            authors,
+            payload["posting"]?.GetValue<string>() ?? ChannelManifest.DefaultPostingPolicy,
+            Hashing.ParseTimestamp(payload["createdAt"]?.GetValue<string>() ?? "1970-01-01T00:00:00.000Z")));
+    }
+
+    public Task<byte[]?> LoadManifestSignatureAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        var doc = Manifests.FindAll()
+            .Where(x => string.Equals(x.ChannelId, channelId, StringComparison.Ordinal))
+            .OrderByDescending(x => x.Epoch)
+            .FirstOrDefault();
+
+        if (doc is null)
+        {
+            return Task.FromResult<byte[]?>(null);
+        }
+
+        return Task.FromResult<byte[]?>(doc.Signature);
+    }
+
+    public Task SaveEventAsync(SignedEvent evt, DateTimeOffset receivedAt, CancellationToken cancellationToken = default)
+    {
+        var payload = evt.Payload;
+
+        // Эквивокация: событие с уже известным id, но иным телом сохраняется как конфликтное (§5.3).
+        var existing = Events.FindById(evt.Id);
+        if (existing is not null)
+        {
+            if (!string.Equals(existing.PayloadJson, CanonicalJson.SerializeToString(payload), StringComparison.Ordinal)
+                || !existing.Signature.SequenceEqual(evt.Signature))
+            {
+                Conflicts.Upsert(new ConflictDoc
+                {
+                    Id = evt.Id + ":conflict",
+                    ChannelId = payload["channel"]?.GetValue<string>() ?? string.Empty,
+                    EventId = evt.Id,
+                    PayloadJson = CanonicalJson.SerializeToString(payload),
+                    Signature = evt.Signature,
+                    ReceivedAt = receivedAt,
+                });
+            }
+
+            return Task.CompletedTask;
+        }
+
+        Events.Upsert(new EventDoc
+        {
+            Id = evt.Id,
+            ChannelId = payload["channel"]?.GetValue<string>() ?? string.Empty,
+            Type = payload["type"]?.GetValue<string>() ?? string.Empty,
+            Author = payload["author"]?.GetValue<string>() ?? string.Empty,
+            Epoch = payload["epoch"]?.GetValue<int>() ?? 0,
+            Lamport = payload["lamport"]?.GetValue<long>() ?? 0,
+            CreatedAt = Hashing.ParseTimestamp(payload["createdAt"]?.GetValue<string>() ?? "1970-01-01T00:00:00.000Z"),
+            ReceivedAt = receivedAt,
+            PayloadJson = CanonicalJson.SerializeToString(payload),
+            Signature = evt.Signature,
+            Archived = false,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<StoredEvent>> LoadEventsAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        var result = new List<StoredEvent>();
+        var events = Events.FindAll()
+            .Where(x => string.Equals(x.ChannelId, channelId, StringComparison.Ordinal))
+            .ToList();
+
+        foreach (var doc in events)
+        {
+            var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
+            if (payload is null)
+            {
+                continue;
+            }
+
+            result.Add(new StoredEvent(
+                new SignedEvent(payload, doc.Id, doc.Signature),
+                doc.ReceivedAt,
+                doc.Archived));
+        }
+
+        return Task.FromResult<IReadOnlyList<StoredEvent>>(result);
+    }
+
+    public Task<IReadOnlyList<string>> LoadSubscribedChannelsAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<string>>(Subscriptions.FindAll().Select(x => x.ChannelId).ToArray());
+
+    public Task SubscribeAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        Subscriptions.Upsert(new SubscriptionDoc
+        {
+            Id = channelId,
+            ChannelId = channelId,
+            AddedAt = DateTimeOffset.UtcNow,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    public Task UnsubscribeAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        Subscriptions.Delete(channelId);
+        return Task.CompletedTask;
+    }
+
+    public Task<StoredEvent?> LoadEventAsync(string eventId, CancellationToken cancellationToken = default)
+    {
+        var doc = Events.FindById(eventId);
+        if (doc is null)
+        {
+            return Task.FromResult<StoredEvent?>(null);
+        }
+
+        var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
+        if (payload is null)
+        {
+            return Task.FromResult<StoredEvent?>(null);
+        }
+
+        return Task.FromResult<StoredEvent?>(new StoredEvent(
+            new SignedEvent(payload, doc.Id, doc.Signature),
+            doc.ReceivedAt,
+            doc.Archived));
+    }
+
+    public Task<IReadOnlyList<string>> LoadParentIdsAsync(
+        string channelId,
+        string eventId,
+        CancellationToken cancellationToken = default)
+    {
+        var doc = Events.FindById(eventId);
+        if (doc is null)
+        {
+            return Task.FromResult<IReadOnlyList<string>>([]);
+        }
+
+        var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
+        var parents = new List<string>();
+        if (payload?["parents"] is JsonArray array)
+        {
+            foreach (var node in array)
+            {
+                if (node is null)
+                {
+                    continue;
+                }
+
+                parents.Add(node.GetValue<string>());
+            }
+        }
+
+        return Task.FromResult<IReadOnlyList<string>>(parents);
+    }
+
+    public Task ArchiveAuthorEventsAsync(string channelId, string author, CancellationToken cancellationToken = default)
+    {
+        // Ранее сохранённые записи исключённого автора помечаются как архив (AU-05).
+        var docs = Events.FindAll()
+            .Where(x => string.Equals(x.ChannelId, channelId, StringComparison.Ordinal)
+                        && string.Equals(x.Author, author, StringComparison.Ordinal))
+            .ToList();
+
+        foreach (var doc in docs)
+        {
+            doc.Archived = true;
+            Events.Update(doc);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<StoredEvent?> LoadForkCandidateAsync(
+        string channelId,
+        string author,
+        long lamport,
+        CancellationToken cancellationToken = default)
+    {
+        // Второе событие того же автора с тем же счётчиком lamport, но другим id —
+        // признак двух активных копий ключа (§5.4, ID-05).
+        var doc = Events.FindAll()
+            .Where(x => string.Equals(x.ChannelId, channelId, StringComparison.Ordinal)
+                        && string.Equals(x.Author, author, StringComparison.Ordinal)
+                        && x.Lamport == lamport)
+            .FirstOrDefault();
+
+        if (doc is null)
+        {
+            return Task.FromResult<StoredEvent?>(null);
+        }
+
+        var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
+        if (payload is null)
+        {
+            return Task.FromResult<StoredEvent?>(null);
+        }
+
+        return Task.FromResult<StoredEvent?>(new StoredEvent(
+            new SignedEvent(payload, doc.Id, doc.Signature),
+            doc.ReceivedAt,
+            doc.Archived));
+    }
+
+    public Task<long> NextLamportAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        // Фильтрация выполняется в памяти: выражения LiteDB с замыканием на внешнюю
+        // переменную разрешаются некорректно и роняют запрос.
+        // Выборка материализуется сразу: ленивое перечисление LiteDB не переживает
+        // параллельное изменение коллекции.
+        var events = Events.FindAll().ToList();
+
+        long max = 0;
+        foreach (var doc in events)
+        {
+            if (string.Equals(doc.ChannelId, channelId, StringComparison.Ordinal) && doc.Lamport > max)
+            {
+                max = doc.Lamport;
+            }
+        }
+
+        return Task.FromResult(max + 1);
+    }
+
+    public Task SetSettingAsync(string key, string value, CancellationToken cancellationToken = default)
+    {
+        Settings.Upsert(new SettingDoc { Id = key, Value = value });
+        return Task.CompletedTask;
+    }
+
+    public Task<string?> GetSettingAsync(string key, CancellationToken cancellationToken = default)
+        => Task.FromResult(Settings.FindById(key)?.Value);
+
+    public Task SaveBlockAsync(ChannelBlock block, CancellationToken cancellationToken = default)
+    {
+        Blocks.Upsert(new BlockDoc
+        {
+            Id = block.Kind + ":" + block.Target,
+            Kind = block.Kind,
+            Target = block.Target,
+            BlockedAt = block.BlockedAt,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveBlockAsync(string kind, string target, CancellationToken cancellationToken = default)
+    {
+        Blocks.Delete(kind + ":" + target);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<ChannelBlock>> LoadBlocksAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<ChannelBlock>>(
+            Blocks.FindAll()
+                .Select(x => new ChannelBlock(x.Kind, x.Target, x.BlockedAt))
+                .ToArray());
+
+    public Task SaveAuthorInviteAsync(AuthorInviteGrant grant, CancellationToken cancellationToken = default)
+    {
+        AuthorInvites.Upsert(new AuthorInviteDoc
+        {
+            Id = grant.Nonce,
+            Nonce = grant.Nonce,
+            ChannelId = grant.Channel,
+            Epoch = grant.Epoch,
+            Role = grant.Role,
+            IssuedBy = grant.IssuedBy,
+            BoundDevice = grant.BoundDevice ?? string.Empty,
+            Used = grant.Used,
+            IssuedAt = grant.IssuedAt,
+            ExpiresAt = grant.ExpiresAt,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    public Task<AuthorInviteGrant?> LoadAuthorInviteAsync(string nonce, CancellationToken cancellationToken = default)
+    {
+        var doc = AuthorInvites.FindById(nonce);
+        if (doc is null)
+        {
+            return Task.FromResult<AuthorInviteGrant?>(null);
+        }
+
+        return Task.FromResult<AuthorInviteGrant?>(new AuthorInviteGrant(
+            doc.Nonce,
+            doc.ChannelId,
+            doc.Epoch,
+            doc.Role,
+            doc.IssuedBy,
+            string.IsNullOrEmpty(doc.BoundDevice) ? null : doc.BoundDevice,
+            doc.Used,
+            doc.IssuedAt,
+            doc.ExpiresAt));
+    }
+
+    public Task UpdateAuthorInviteAsync(AuthorInviteGrant grant, CancellationToken cancellationToken = default)
+        => SaveAuthorInviteAsync(grant, cancellationToken);
+
+    public Task SaveInviteActivationAsync(InviteActivation activation, CancellationToken cancellationToken = default)
+    {
+        InviteActivations.Upsert(new InviteActivationDoc
+        {
+            Id = activation.Channel + ":" + activation.Nonce,
+            Nonce = activation.Nonce,
+            ChannelId = activation.Channel,
+            Device = activation.Device,
+            ActivatedAt = activation.ActivatedAt,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<InviteActivation>> LoadInviteActivationsAsync(string channelId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<InviteActivation>>(
+            InviteActivations.FindAll()
+                .Where(x => string.Equals(x.ChannelId, channelId, StringComparison.Ordinal))
+                .Select(x => new InviteActivation(x.Nonce, x.ChannelId, x.Device, x.ActivatedAt))
+                .ToArray());
+
+    /// <summary>Сохраняет пира в каталоге звонков.</summary>
+    public Task SavePeerAsync(CallPeerInfo peer, CancellationToken cancellationToken = default)
+    {
+        Peers.Upsert(new PeerDoc
+        {
+            Id = peer.PeerId,
+            PeerId = peer.PeerId,
+            Name = peer.Name,
+            Role = peer.Role,
+            Multiaddress = peer.Multiaddress,
+            UpdatedAt = peer.UpdatedAt,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Известные пиры: свежие — первыми.</summary>
+    public Task<IReadOnlyList<CallPeerInfo>> ListPeersAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<CallPeerInfo>>(
+            Peers.FindAll()
+                .OrderByDescending(x => x.UpdatedAt)
+                .Select(x => new CallPeerInfo(x.PeerId, x.Name, x.Role, x.Multiaddress, x.UpdatedAt))
+                .ToArray());
+
+    /// <summary>Удаляет пира из каталога.</summary>
+    public Task RemovePeerAsync(string peerId, CancellationToken cancellationToken = default)
+    {
+        Peers.Delete(peerId);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Добавляет запись в журнал звонков (CA-09).</summary>
+    public Task AddAsync(CallHistoryEntry entry, CancellationToken cancellationToken = default)
+    {
+        CallHistory.Upsert(new CallHistoryDoc
+        {
+            Id = entry.CallId,
+            CallId = entry.CallId,
+            Outgoing = entry.Outgoing,
+            Media = entry.Media,
+            DurationSeconds = entry.DurationSeconds,
+            Status = entry.Status,
+            PeerName = entry.PeerName,
+            StartedAt = entry.StartedAt,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Записи журнала звонков: свежие — первыми.</summary>
+    public Task<IReadOnlyList<CallHistoryEntry>> ListAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<CallHistoryEntry>>(
+            CallHistory.FindAll()
+                .OrderByDescending(x => x.StartedAt)
+                .Take(200)
+                .Select(x => new CallHistoryEntry(
+                    x.CallId,
+                    x.Outgoing,
+                    x.Media,
+                    x.DurationSeconds,
+                    x.Status,
+                    x.PeerName,
+                    x.StartedAt))
+                .ToArray());
+
+    public void Dispose() => _database.Dispose();
+
+    private sealed class IdentityDoc
+    {
+        public string Id { get; set; } = "self";
+
+        public string Fingerprint { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public string Ed25519PublicKey { get; set; } = string.Empty;
+
+        public string X25519PublicKey { get; set; } = string.Empty;
+
+        public byte[] EncryptedSecret { get; set; } = [];
+    }
+
+    private sealed class ManifestDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public int Epoch { get; set; }
+
+        public string OwnerEd25519 { get; set; } = string.Empty;
+
+        public string PayloadJson { get; set; } = string.Empty;
+
+        public byte[] Signature { get; set; } = [];
+
+        public DateTimeOffset CreatedAt { get; set; }
+    }
+
+    private sealed class EventDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public string Type { get; set; } = string.Empty;
+
+        public string Author { get; set; } = string.Empty;
+
+        public int Epoch { get; set; }
+
+        public long Lamport { get; set; }
+
+        public DateTimeOffset CreatedAt { get; set; }
+
+        public DateTimeOffset ReceivedAt { get; set; }
+
+        public string PayloadJson { get; set; } = string.Empty;
+
+        public byte[] Signature { get; set; } = [];
+
+        /// <summary>Архивная запись исключённого автора (AU-05).</summary>
+        public bool Archived { get; set; }
+    }
+
+    private sealed class SubscriptionDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public DateTimeOffset AddedAt { get; set; }
+    }
+
+    private sealed class SettingDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string Value { get; set; } = string.Empty;
+    }
+
+    /// <summary>Конфликтное событие: тот же id, иное тело или иная подпись (§5.3).</summary>
+    private sealed class ConflictDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public string EventId { get; set; } = string.Empty;
+
+        public string PayloadJson { get; set; } = string.Empty;
+
+        public byte[] Signature { get; set; } = [];
+
+        public DateTimeOffset ReceivedAt { get; set; }
+    }
+
+    private sealed class BlockDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string Kind { get; set; } = string.Empty;
+
+        public string Target { get; set; } = string.Empty;
+
+        public DateTimeOffset BlockedAt { get; set; }
+    }
+
+    private sealed class AuthorInviteDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string Nonce { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public int Epoch { get; set; }
+
+        public string Role { get; set; } = string.Empty;
+
+        public string IssuedBy { get; set; } = string.Empty;
+
+        public string BoundDevice { get; set; } = string.Empty;
+
+        public bool Used { get; set; }
+
+        public DateTimeOffset IssuedAt { get; set; }
+
+        public DateTimeOffset ExpiresAt { get; set; }
+    }
+
+    /// <summary>Пир в каталоге звонков.</summary>
+    private sealed class PeerDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string PeerId { get; set; } = string.Empty;
+
+        public string Name { get; set; } = string.Empty;
+
+        public string Role { get; set; } = string.Empty;
+
+        public string Multiaddress { get; set; } = string.Empty;
+
+        public DateTimeOffset UpdatedAt { get; set; }
+    }
+
+    /// <summary>Запись журнала звонков (CA-09).</summary>
+    private sealed class CallHistoryDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string CallId { get; set; } = string.Empty;
+
+        public bool Outgoing { get; set; }
+
+        public string Media { get; set; } = string.Empty;
+
+        public int DurationSeconds { get; set; }
+
+        public string Status { get; set; } = string.Empty;
+
+        public string PeerName { get; set; } = string.Empty;
+
+        public DateTimeOffset StartedAt { get; set; }
+    }
+
+    private sealed class InviteActivationDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string Nonce { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public string Device { get; set; } = string.Empty;
+
+        public DateTimeOffset ActivatedAt { get; set; }
+    }
+}
