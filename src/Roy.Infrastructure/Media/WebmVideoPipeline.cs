@@ -41,7 +41,7 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
         _budgetMs = budgetMs ?? VideoBudget.DesktopBudgetMs;
     }
 
-    public VideoConversionResult ConvertVideo(byte[] source, VideoEdit? edit = null)
+    public VideoConversionResult ConvertVideo(byte[] source, VideoEdit? edit = null, MediaEdit? frameEdit = null)
     {
         // Время конвертации измеряется: по нему сверяется бюджет §10.1 (AC-22).
         var watch = Stopwatch.StartNew();
@@ -127,7 +127,11 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
                     choice.Speed);
             }
 
-            var (width, height) = Fit(video.Width, video.Height, choice.Size);
+            // Размер кадра после правки: кадрирование и поворот меняют пропорции,
+            // и профиль подбирается уже под исправленный кадр (ME-01…ME-05).
+            var normalizedFrame = (frameEdit ?? MediaEdit.None).Normalize();
+            var (editedWidth, editedHeight) = FrameTransform.Measure(video.Width, video.Height, normalizedFrame);
+            var (width, height) = Fit(editedWidth, editedHeight, choice.Size);
 
             // Потоки кодировщика выбирает сам libvpx по размеру кадра и числу
             // процессоров: однопоточного кодирования не хватает для бюджета §10.1.
@@ -185,7 +189,12 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
 
                 foreach (var image in decoded)
                 {
-                    var scaled = Scale(image.Bgra, image.Width, image.Height, width, height);
+                    // Правка кадра применяется к исходнику до кодирования:
+                    // в ленту попадает именно то, что собрал пользователь (ME-01…ME-05).
+                    var (frameBgra, frameWidth, frameHeight) =
+                        FrameTransform.Apply(image.Bgra, image.Width, image.Height, normalizedFrame);
+
+                    var scaled = Scale(frameBgra, frameWidth, frameHeight, width, height);
                     var encoded = Encode(encoder, width, height, scaled, written == 0);
                     if (encoded.Length == 0)
                     {

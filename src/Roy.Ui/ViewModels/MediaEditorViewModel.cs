@@ -236,7 +236,7 @@ public sealed partial class MediaEditorViewModel : ViewModelBase
 
     /// <summary>Итог правок одной строкой.</summary>
     public string Summary => IsVideo
-        ? $"Поворот {Rotation}°, масштаб {Scale:0.0}, обрезка {TrimStart:0.0}–{TrimEnd:0.0} с"
+        ? $"Поворот {Rotation}°, кадр {CropLeft:0.00}–{CropRight:0.00}, время {TrimStart:0.0}–{TrimEnd:0.0} с"
           + (Muted ? ", без звука" : string.Empty)
         : $"Поворот {Rotation}°, масштаб {Scale:0.0}, кадр {CropLeft:0.00}–{CropRight:0.00}";
 }
@@ -306,7 +306,7 @@ public sealed partial class AttachmentItem : ObservableObject
 
     /// <summary>Итог правок одной строкой.</summary>
     public string Summary => IsVideo
-        ? $"поворот {Rotation}°, обрезка {TrimStart:0.0}–{TrimEnd:0.0} с"
+        ? $"поворот {Rotation}°, кадр {CropLeft:0.00}–{CropRight:0.00}, время {TrimStart:0.0}–{TrimEnd:0.0} с"
           + (Muted ? ", без звука" : string.Empty)
         : $"поворот {Rotation}°, кадр {CropLeft:0.00}–{CropRight:0.00}";
 }

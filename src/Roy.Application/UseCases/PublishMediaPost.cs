@@ -135,7 +135,9 @@ public sealed class PublishMediaPost
                     return new PublishMediaResult(false, "Публикация видео на этой платформе пока не подключена.");
                 }
 
-                var convertedVideo = _video.ConvertVideo(source, sources[index].Video);
+                // Правка кадра (кадрирование и поворот) применяется к видео так же,
+                // как к фотографии: пользователь собирает кадр один раз (ME-01…ME-05).
+                var convertedVideo = _video.ConvertVideo(source, sources[index].Video, edit);
                 if (!convertedVideo.Converted || convertedVideo.Content is null)
                 {
                     return new PublishMediaResult(

@@ -85,6 +85,20 @@
 
         </Grid>
 
+        <!-- Ролик длиннее трёх минут: выбор обрезки (MD-17, AC-20). -->
+        <Border Background="#77000000" Padding="24" IsVisible="{Binding ShowTrimConfirm}">
+            <Border Classes="card" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Ролик длиннее трёх минут" FontWeight="SemiBold" FontSize="16" />
+                    <TextBlock Text="{Binding TrimConfirmText}" Classes="muted" FontSize="13" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="Обрезать и опубликовать" Command="{Binding TrimAndPublishCommand}" Classes="primary" />
+                        <Button Content="Отмена" Command="{Binding CancelTrimCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+
         <!-- Медиаредактор: панель поверх редактора новости (§9.7). -->
         <Border Background="#77000000" Padding="24" IsVisible="{Binding IsEditorOpen}">
             <Border Classes="card" Width="640" HorizontalAlignment="Center" VerticalAlignment="Center">

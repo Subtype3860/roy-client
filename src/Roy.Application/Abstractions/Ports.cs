@@ -219,8 +219,12 @@ public sealed record VideoConversionResult(
 /// </summary>
 public interface IVideoPipeline
 {
-    /// <summary>Конвертирует исходное видео в WebM по профилю публикации.</summary>
-    VideoConversionResult ConvertVideo(byte[] source, VideoEdit? edit = null);
+    /// <summary>
+    /// Конвертирует исходное видео в WebM по профилю публикации.
+    /// </summary>
+    /// <param name="edit">Правка времени: обрезка по длительности и отключение звука (ME-04).</param>
+    /// <param name="frameEdit">Правка кадра: кадрирование и поворот (ME-01…ME-05).</param>
+    VideoConversionResult ConvertVideo(byte[] source, VideoEdit? edit = null, MediaEdit? frameEdit = null);
 }
 
 /// <summary>Файл, выбранный пользователем для вложения в новость (§9.7).</summary>

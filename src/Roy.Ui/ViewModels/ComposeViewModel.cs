@@ -47,6 +47,17 @@ public sealed partial class ComposeViewModel : ViewModelBase
     [ObservableProperty]
     private AttachmentItem? _editing;
 
+    /// <summary>
+    /// Показан ли выбор обрезки ролика длиннее трёх минут (MD-17, AC-20):
+    /// публикация не усекается молча, пользователь решает сам.
+    /// </summary>
+    [ObservableProperty]
+    private bool _showTrimConfirm;
+
+    /// <summary>Вопрос об обрезке с названием ролика и его длительностью.</summary>
+    [ObservableProperty]
+    private string _trimConfirmText = string.Empty;
+
     public ComposeViewModel(
         PublishTextPost publish,
         ISpellChecker spellChecker,
@@ -243,6 +254,48 @@ public sealed partial class ComposeViewModel : ViewModelBase
     {
         ErrorMessage = null;
         StatusMessage = null;
+
+        // Ролик длиннее трёх минут публикуется только после обрезки (MD-17, AC-20):
+        // пользователю предлагается выбор, а не тихое усечение.
+        var longVideo = Attachments.FirstOrDefault(item => item.IsVideo && item.Content is not null && VideoLength(item) > MaxVideoSeconds);
+        if (longVideo is not null)
+        {
+            ShowTrimConfirm = true;
+            TrimConfirmText = $"«{longVideo.Name}» — {VideoLength(longVideo):0.0} с. "
+                + $"Ролик длиннее трёх минут публикуется только после обрезки. Обрезать до трёх минут?";
+            return;
+        }
+
+        await PublishCoreAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>Обрезка ролика до трёх минут и публикация (MD-17, AC-20).</summary>
+    [RelayCommand]
+    private async Task TrimAndPublishAsync()
+    {
+        var longVideo = Attachments.FirstOrDefault(item => item.IsVideo && item.Content is not null && VideoLength(item) > MaxVideoSeconds);
+        if (longVideo is not null)
+        {
+            longVideo.TrimStart = 0;
+            longVideo.TrimEnd = MaxVideoSeconds;
+        }
+
+        ShowTrimConfirm = false;
+        await PublishCoreAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>Отмена публикации: ролик остаётся длинным, новость не выходит.</summary>
+    [RelayCommand]
+    private void CancelTrim() => ShowTrimConfirm = false;
+
+    /// <summary>Длина ролика после обрезки, секунды.</summary>
+    private static double VideoLength(AttachmentItem item) => Math.Max(0, item.TrimEnd - item.TrimStart);
+
+    /// <summary>Предел длительности ролика в публикации, секунды (§4.4, MD-17).</summary>
+    private static double MaxVideoSeconds => MediaLimits.MaxVideoDurationMs / 1000d;
+
+    private async Task PublishCoreAsync()
+    {
         try
         {
             var sources = new List<MediaSource>();
@@ -256,8 +309,9 @@ public sealed partial class ComposeViewModel : ViewModelBase
 
                 if (attachment.IsVideo)
                 {
-                    // Видео: обрезка по времени и отключение звука (ME-04).
-                    sources.Add(new MediaSource(attachment.Content, attachment.ToVideoEdit()));
+                    // Видео: правка кадра (кадрирование и поворот) и обрезка
+                    // по времени с отключением звука (ME-01…ME-05, ME-04).
+                    sources.Add(new MediaSource(attachment.Content, attachment.ToEdit(), attachment.ToVideoEdit()));
                     continue;
                 }
 
