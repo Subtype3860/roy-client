@@ -45,7 +45,7 @@ public sealed class FileMediaCache : IMediaCache
         {
             var directory = PieceDirectory(mediaId);
             Directory.CreateDirectory(directory);
-            File.WriteAllBytes(Path.Combine(directory, index.ToString("D6") + ".bin"), data);
+            WriteAtomic(Path.Combine(directory, index.ToString("D6") + ".bin"), data);
             RefreshEntry(mediaId);
         }
     }
@@ -65,13 +65,32 @@ public sealed class FileMediaCache : IMediaCache
         }
     }
 
+    /// <summary>
+    /// Удаляет кусок раздачи: битый кусок не должен собираться в файл (AC-14).
+    /// После удаления кусок запрашивается у пиров заново.
+    /// </summary>
+    public void RemovePiece(string mediaId, int index)
+    {
+        lock (_gate)
+        {
+            var path = Path.Combine(PieceDirectory(mediaId), index.ToString("D6") + ".bin");
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            File.Delete(path);
+            RefreshEntry(mediaId);
+        }
+    }
+
     public void SaveFile(string mediaId, byte[] content)
     {
         lock (_gate)
         {
             var directory = Path.Combine(_root, Sanitize(mediaId));
             Directory.CreateDirectory(directory);
-            File.WriteAllBytes(Path.Combine(directory, "file.bin"), content);
+            WriteAtomic(Path.Combine(directory, "file.bin"), content);
             RefreshEntry(mediaId);
         }
     }
@@ -263,6 +282,8 @@ public sealed class FileMediaCache : IMediaCache
             return;
         }
 
+        var staleActive = false;
+
         try
         {
             var root = JsonNode.Parse(File.ReadAllText(_indexPath)) as JsonObject;
@@ -289,8 +310,12 @@ public sealed class FileMediaCache : IMediaCache
                 var active = value["active"]?.GetValue<bool>() ?? false;
                 var channelId = value["channelId"]?.GetValue<string>() ?? string.Empty;
 
+                // Активная загрузка не переживает перезапуск: после убийства процесса
+                // флаг снимается, иначе запись навсегда осталась бы невытесняемой (AC-14).
+                staleActive |= active;
+
                 _entries[mediaId] = new MediaCacheEntry(
-                    mediaId, kind, size, received, total, uploaded, lastAccess, active)
+                    mediaId, kind, size, received, total, uploaded, lastAccess, Active: false)
                 {
                     ChannelId = channelId,
                 };
@@ -300,6 +325,11 @@ public sealed class FileMediaCache : IMediaCache
         {
             // Повреждённый индекс не должен ломать запуск: учёт начнётся заново.
             _entries.Clear();
+        }
+
+        if (staleActive)
+        {
+            SaveIndex();
         }
     }
 
@@ -326,6 +356,18 @@ public sealed class FileMediaCache : IMediaCache
         var temporary = _indexPath + ".tmp";
         File.WriteAllText(temporary, root.ToJsonString(new JsonSerializerOptions { WriteIndented = false }));
         File.Move(temporary, _indexPath, overwrite: true);
+    }
+
+    /// <summary>
+    /// Запись файла целиком: сначала во временный файл, затем переименование.
+    /// После убийства процесса под именем куска остаётся либо целый файл, либо
+    /// ничего — битый кусок не попадёт в сборку и будет скачан заново (AC-14).
+    /// </summary>
+    private static void WriteAtomic(string path, byte[] data)
+    {
+        var temporary = path + ".tmp";
+        File.WriteAllBytes(temporary, data);
+        File.Move(temporary, path, overwrite: true);
     }
 
     private static long MeasureDirectory(string path)

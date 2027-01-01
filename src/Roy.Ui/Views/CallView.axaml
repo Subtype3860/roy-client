@@ -102,8 +102,8 @@
             </StackPanel>
         </Grid>
 
-        <!-- Итог звонка. -->
-        <Border Grid.Row="1" Classes="card" IsVisible="{Binding IsFinished}">
+        <!-- Итог звонка: чем закончился и почему (AC-14). -->
+        <Border Grid.Row="2" Classes="card" Margin="0,12,0,0" IsVisible="{Binding IsFinished}">
             <StackPanel Spacing="6">
                 <TextBlock Text="{Binding StateText}" FontWeight="SemiBold" FontSize="15" />
                 <TextBlock Text="{Binding Status.Error}" Classes="muted" FontSize="13" TextWrapping="Wrap" />

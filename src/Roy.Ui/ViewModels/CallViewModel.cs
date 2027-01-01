@@ -99,8 +99,12 @@ public sealed partial class CallViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string? _errorMessage;
 
-    /// <summary>Звонка нет: показывается выбор собеседника.</summary>
-    public bool IsIdle => Status.State == CallState.Idle;
+    /// <summary>
+    /// Звонок не идёт: показывается выбор собеседника. После завершения звонка
+    /// панель выбора остаётся на месте — итог звонка виден рядом с ней (AC-14).
+    /// </summary>
+    public bool IsIdle => Status.State is CallState.Idle
+        or CallState.Ended or CallState.Rejected or CallState.Busy or CallState.Missed or CallState.Failed;
 
     /// <summary>Идёт исходящий вызов: собеседник ещё не ответил.</summary>
     public bool IsRinging => Status.State == CallState.OutgoingRinging;

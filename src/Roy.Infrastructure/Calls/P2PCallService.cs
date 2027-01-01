@@ -20,6 +20,12 @@ namespace Roy.Infrastructure.Calls;
 public sealed class P2PCallService : ICallService, IAsyncDisposable
 {
     private const int LoopPeriodMs = 40;
+
+    /// <summary>
+    /// Время ожидания восстановления потока после обрыва по умолчанию: кратковременный
+    /// разрыв сети не должен рвать звонок (AC-14).
+    /// </summary>
+    private static readonly TimeSpan DefaultLinkGrace = TimeSpan.FromSeconds(5);
     private const int ResendPeriodMs = 500;
     private const int RingTimeoutSeconds = 45;
     private const int MaxQueuedSamples = 8;
@@ -34,6 +40,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     private readonly IMicrophoneCapture _microphone;
     private readonly IAudioPlayback _speaker;
     private readonly CallVideoProfile _profile;
+    private readonly TimeSpan _linkGrace;
 
     private readonly object _gate = new();
     private readonly Queue<byte[]> _videoSamples = new();
@@ -61,6 +68,18 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     private bool _cameraOn = true;
     private bool _speakerOn = true;
     private bool _remoteVideoSeen;
+
+    /// <summary>Причина обрыва соединения: показывается пользователю вместо молчаливого отказа (AC-14).</summary>
+    private string? _linkError;
+
+    /// <summary>Момент обрыва соединения: поток может вернуться, звонок ждёт (AC-14).</summary>
+    private DateTimeOffset? _linkLostAt;
+
+    /// <summary>Звонок уже завершается: повторный запуск не должен записать его дважды.</summary>
+    private bool _finishing;
+
+    /// <summary>Итог последнего звонка: остаётся в интерфейсе после завершения (AC-14).</summary>
+    private CallState _finalState = CallState.Idle;
 
     private WebRtcPeer? _sender;
     private WebRtcPeer? _receiver;
@@ -102,7 +121,8 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         IAudioPlayback speaker,
         CallVideoProfile? profile = null,
         string? tracePath = null,
-        CallIceSettings? ice = null)
+        CallIceSettings? ice = null,
+        TimeSpan? linkGrace = null)
     {
         _transport = transport;
         _peers = peers;
@@ -118,6 +138,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             CallCodecPolicy.StartWidth,
             CallCodecPolicy.StartHeight,
             25);
+        _linkGrace = linkGrace ?? DefaultLinkGrace;
     }
 
     public event Action<CallUiStatus>? StatusChanged;
@@ -167,6 +188,10 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         _sendSlot = CallSlots.ToCallee;
         _receiveSlot = CallSlots.ToCaller;
         _startedAt = DateTimeOffset.UtcNow;
+        _linkError = null;
+        _finalState = CallState.Idle;
+        _linkLostAt = null;
+        _finishing = false;
 
         // Пир подключается по адресу из инвайта: адрес самодостаточен (§8.1).
         if (!string.IsNullOrWhiteSpace(peer.Multiaddress))
@@ -207,6 +232,10 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         _sendSlot = CallSlots.ToCaller;
         _receiveSlot = CallSlots.ToCallee;
         _startedAt = DateTimeOffset.UtcNow;
+        _linkError = null;
+        _finalState = CallState.Idle;
+        _linkLostAt = null;
+        _finishing = false;
 
         await CreatePeersAsync().ConfigureAwait(false);
 
@@ -310,6 +339,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
                 await DecodeStepAsync().ConfigureAwait(false);
                 await ResendStepAsync().ConfigureAwait(false);
                 await TimeoutStepAsync().ConfigureAwait(false);
+                LinkStep();
                 StatusStep();
             }
             catch (OperationCanceledException)
@@ -463,6 +493,11 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             DateTimeOffset.UtcNow);
 
         _ = _peers.SavePeerAsync(_peer);
+
+        _linkError = null;
+        _finalState = CallState.Idle;
+        _linkLostAt = null;
+        _finishing = false;
 
         _session = new CallSession(offer.CallId, outgoing: false);
         _session.Ring();
@@ -749,6 +784,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     {
         _sender = new WebRtcPeer(_iceConfiguration);
         _sender.AddMediaTracks(MediaStreamStatusEnum.SendOnly);
+        _sender.StateChanged += HandlePeerStateChanged;
         _sender.IceCandidateReady += (candidate, mid) =>
         {
             lock (_sendCandidates)
@@ -759,6 +795,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
 
         _receiver = new WebRtcPeer(_iceConfiguration);
         _receiver.AddMediaTracks(MediaStreamStatusEnum.RecvOnly);
+        _receiver.StateChanged += HandlePeerStateChanged;
         _receiver.IceCandidateReady += (candidate, mid) =>
         {
             lock (_receiveCandidates)
@@ -793,6 +830,105 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         _opus ??= new OpusAudioEncoder();
 
         await Task.CompletedTask.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Состояние медиасоединения пира: обрыв приводит к завершению звонка (AC-14).
+    /// Правило восстановления вынесено в ядро — здесь только состояние соединения.
+    /// </summary>
+    private void HandlePeerStateChanged(RTCPeerConnectionState state)
+        => NotifyLinkState(LinkStateOf(state));
+
+    /// <summary>
+    /// Состояние соединения с пиром (AC-14): кратковременный обрыв ждёт восстановления,
+    /// окончательный — завершает звонок.
+    /// </summary>
+    internal void NotifyLinkState(CallLinkState link)
+    {
+        switch (link)
+        {
+            case CallLinkState.Connected:
+                // Поток вернулся: обрыв не считается.
+                _linkLostAt = null;
+                break;
+
+            case CallLinkState.Disconnected:
+                // Кратковременный разрыв — обычное дело: звонок завершается, только
+                // если поток не вернулся за время ожидания.
+                _linkLostAt ??= DateTimeOffset.UtcNow;
+                break;
+
+            default:
+                HandlePeerLinkState(link);
+                break;
+        }
+    }
+
+    /// <summary>Проверка обрыва соединения: поток не вернулся за время ожидания (AC-14).</summary>
+    private void LinkStep()
+    {
+        if (_linkLostAt is null || _session is null)
+        {
+            return;
+        }
+
+        if (DateTimeOffset.UtcNow - _linkLostAt.Value < _linkGrace)
+        {
+            return;
+        }
+
+        HandlePeerLinkState(CallLinkState.Disconnected);
+    }
+
+    /// <summary>Соответствие состояния соединения SIPSorcery состоянию ядра.</summary>
+    private static CallLinkState LinkStateOf(RTCPeerConnectionState state) => state switch
+    {
+        RTCPeerConnectionState.connected => CallLinkState.Connected,
+        RTCPeerConnectionState.disconnected => CallLinkState.Disconnected,
+        RTCPeerConnectionState.failed => CallLinkState.Failed,
+        RTCPeerConnectionState.closed => CallLinkState.Closed,
+        _ => CallLinkState.Connecting,
+    };
+
+    /// <summary>
+    /// Обрыв соединения во время звонка: звонок завершается, устройства освобождаются,
+    /// собеседник получает сигнал завершения (AC-14). Без этого звонок оставался бы
+    /// «идущим» с включённой камерой, пока пир недоступен.
+    /// </summary>
+    private void HandlePeerLinkState(CallLinkState link)
+    {
+        var session = _session;
+        if (session is null || session.IsTerminal)
+        {
+            return;
+        }
+
+        if (!CallRecovery.ShouldFinish(session.State, link))
+        {
+            return;
+        }
+
+        session.Fail();
+
+        // Причина обрыва называется прямо: для провала согласования текст
+        // подсказки про TURN подставляется по состоянию звонка (ST-03).
+        if (link != CallLinkState.Failed)
+        {
+            _linkError = CallRecovery.Describe(link);
+        }
+
+        Trace($"link={link} state={session.State}");
+
+        // Собеседнику отправляется сигнал завершения: его устройства должны
+        // освободиться, даже если медиапоток уже развалился (§5.10).
+        var peerId = _peer?.PeerId ?? string.Empty;
+        var callId = _callId;
+        if (peerId.Length > 0 && callId.Length > 0)
+        {
+            _ = SendAsync(peerId, new CallHangupPayload(callId, "link-lost"), CancellationToken.None);
+        }
+
+        _ = FinishAsync();
     }
 
     /// <summary>Включает камеру, микрофон и вывод звука на время звонка (CA-08).</summary>
@@ -851,6 +987,14 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     /// <summary>Завершение звонка: освобождение устройств и запись в журнал (CA-08, CA-09).</summary>
     private async Task FinishAsync()
     {
+        // Повторный запуск не нужен: звонок уже завершается (AC-14).
+        if (_finishing)
+        {
+            return;
+        }
+
+        _finishing = true;
+
         var session = _session;
         var peer = _peer;
         var outgoing = _outgoing;
@@ -874,6 +1018,9 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
 
         _receiver?.Dispose();
         _receiver = null;
+
+        // Итог звонка остаётся в интерфейсе: пользователь видит, чем звонок закончился (AC-14).
+        _finalState = session?.State ?? CallState.Idle;
 
         _session = null;
         _incomingOffer = null;
@@ -1040,13 +1187,14 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     private void UpdateStatus(bool trace = true)
     {
         var session = _session;
+        var state = session?.State ?? _finalState;
         var duration = _mediaStarted
             ? (int)(DateTimeOffset.UtcNow - _mediaStartedAt).TotalSeconds
             : 0;
 
         _status = new CallUiStatus(
             _callId,
-            session?.State ?? CallState.Idle,
+            state,
             _outgoing,
             _peer?.Name ?? string.Empty,
             _peer?.Role ?? string.Empty,
@@ -1058,7 +1206,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             duration,
             Quality(),
             true,
-            session?.State == CallState.Failed ? ConnectionErrorText() : null);
+            ErrorText(state));
 
         _lastStatusAt = DateTimeOffset.UtcNow;
         StatusChanged?.Invoke(_status);
@@ -1067,6 +1215,20 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         {
             Trace($"state={_status.State} peer={_status.PeerName} video={_status.Video} mic={_status.MicrophoneEnabled}");
         }
+    }
+
+    /// <summary>
+    /// Причина, по которой звонок не состоялся: обрыв соединения называется прямо,
+    /// иначе пользователь видит молчаливый отказ (ST-03, AC-14).
+    /// </summary>
+    private string? ErrorText(CallState state)
+    {
+        if (_linkError is not null)
+        {
+            return _linkError;
+        }
+
+        return state == CallState.Failed ? ConnectionErrorText() : null;
     }
 
     /// <summary>

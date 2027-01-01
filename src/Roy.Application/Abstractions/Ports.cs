@@ -228,6 +228,12 @@ public interface IMediaCache
     /// <summary>Читает кусок раздачи; null — куска нет.</summary>
     byte[]? LoadPiece(string mediaId, int index);
 
+    /// <summary>
+    /// Удаляет кусок раздачи: битый кусок не должен попасть в собранный файл.
+    /// После удаления кусок запрашивается у пиров заново (AC-14).
+    /// </summary>
+    void RemovePiece(string mediaId, int index);
+
     /// <summary>Сохраняет собранный и проверенный файл.</summary>
     void SaveFile(string mediaId, byte[] content);
 

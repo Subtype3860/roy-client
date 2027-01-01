@@ -45,4 +45,8 @@
     <ProjectReference Include="..\Roy.Platform.Abstractions\Roy.Platform.Abstractions.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Roy.Core.Tests" />
+  </ItemGroup>
+
 </Project>

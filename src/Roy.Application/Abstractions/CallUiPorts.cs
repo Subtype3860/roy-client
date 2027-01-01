@@ -46,7 +46,7 @@ public sealed record CallHistoryEntry(
     public string Summary
         => $"{(Outgoing ? "Исходящий" : "Входящий")} · "
             + $"{(Media == CallMediaKinds.Video ? "видео" : "звук")} · "
-            + $"{DurationSeconds} с · {Status}";
+            + $"{DurationSeconds} с · {CallStateNames.Describe(Status)}";
 }
 
 /// <summary>Локальный журнал звонков (CA-09).</summary>

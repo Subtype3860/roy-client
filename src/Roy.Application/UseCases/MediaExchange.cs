@@ -13,6 +13,9 @@ namespace Roy.Application.UseCases;
 /// </summary>
 public sealed class MediaExchange
 {
+    /// <summary>Число попыток докачки: битый кусок удаляется и скачивается заново (AC-14).</summary>
+    private const int MaxFetchAttempts = 3;
+
     private readonly IMediaCache _cache;
     private readonly INetworkSyncTransport _network;
     private readonly MediaPolicyEngine? _policy;
@@ -115,7 +118,9 @@ public sealed class MediaExchange
             await _policy.ApplyQuotaAsync(offer.Size, cancellationToken).ConfigureAwait(false);
         }
 
-        _cache.Track(offer.MediaId, kind, offer.Size, 0, channelId);
+        // Учёт записи: объём уже скачанного известен из кэша — после перезапуска
+        // прогресс не сбрасывается в ноль (AC-14).
+        _cache.Track(offer.MediaId, kind, offer.Size, CachedBytes(offer), channelId);
 
         // Активная загрузка не вытесняется, пока идёт приём (MD-05).
         _cache.SetActive(offer.MediaId, true);
@@ -209,6 +214,57 @@ public sealed class MediaExchange
         IReadOnlyList<byte[]> expectedPieces,
         CancellationToken cancellationToken)
     {
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+
+        for (var attempt = 1; attempt <= MaxFetchAttempts; attempt++)
+        {
+            // Недостающие куски: после перезапуска качаются только их, остальное
+            // уже лежит в кэше (AC-14).
+            var missing = MissingPieces(offer);
+            if (missing.Count > 0)
+            {
+                await RequestMissingAsync(channelId, offer, missing, deadline, cancellationToken).ConfigureAwait(false);
+
+                if (missing.Count > 0)
+                {
+                    return new MediaFetchResult(false, $"Не получены куски: {string.Join(", ", missing)}", null, 0);
+                }
+            }
+
+            // Проверка кусков по хешам из медиаинфо (§4.4): несовпавший кусок
+            // удаляется и скачивается заново — после обрыва загрузки файл не
+            // остаётся битым (AC-14).
+            if (RemoveBrokenPieces(offer, expectedPieces).Count > 0)
+            {
+                continue;
+            }
+
+            var content = Assemble(offer);
+            if (content is null)
+            {
+                return new MediaFetchResult(false, "Кусок не найден в кэше.", null, 0);
+            }
+
+            // Проверка файла целиком по SHA-256 (AC-03).
+            if (!string.IsNullOrEmpty(offer.Sha256)
+                && !string.Equals(Hash(content), offer.Sha256, StringComparison.Ordinal))
+            {
+                // Хеш файла не совпал: куски считаются битыми и удаляются —
+                // следующая попытка качает файл начисто (AC-14).
+                RemoveAllPieces(offer);
+                continue;
+            }
+
+            _cache.SaveFile(offer.MediaId, content);
+            return new MediaFetchResult(true, null, content, content.LongLength);
+        }
+
+        return new MediaFetchResult(false, "Файл не прошёл проверку при повторной загрузке.", null, 0);
+    }
+
+    /// <summary>Куски, которых нет в кэше: после перезапуска качаются только они (AC-14).</summary>
+    private List<int> MissingPieces(MediaOffer offer)
+    {
         var missing = new List<int>();
         for (var index = 0; index < offer.PieceCount; index++)
         {
@@ -218,6 +274,17 @@ public sealed class MediaExchange
             }
         }
 
+        return missing;
+    }
+
+    /// <summary>Запрос недостающих кусков и ожидание их прихода.</summary>
+    private async Task RequestMissingAsync(
+        string channelId,
+        MediaOffer offer,
+        List<int> missing,
+        DateTime deadline,
+        CancellationToken cancellationToken)
+    {
         foreach (var index in missing)
         {
             await _network.PublishMessageAsync(
@@ -225,7 +292,6 @@ public sealed class MediaExchange
                 cancellationToken).ConfigureAwait(false);
         }
 
-        var deadline = DateTime.UtcNow.AddSeconds(60);
         while (DateTime.UtcNow < deadline && missing.Count > 0)
         {
             await PumpAsync(cancellationToken).ConfigureAwait(false);
@@ -244,47 +310,74 @@ public sealed class MediaExchange
                 await Task.Delay(300, cancellationToken).ConfigureAwait(false);
             }
         }
+    }
 
-        if (missing.Count > 0)
+    /// <summary>
+    /// Проверка кусков по хешам из медиаинфо (§4.4): несовпавший кусок удаляется
+    /// из кэша, чтобы он был скачан заново (AC-14).
+    /// </summary>
+    private List<int> RemoveBrokenPieces(MediaOffer offer, IReadOnlyList<byte[]> expectedPieces)
+    {
+        var broken = new List<int>();
+
+        for (var index = 0; index < offer.PieceCount && index < expectedPieces.Count; index++)
         {
-            return new MediaFetchResult(false, $"Не получены куски: {string.Join(", ", missing)}", null, 0);
+            var piece = _cache.LoadPiece(offer.MediaId, index);
+            if (piece is null)
+            {
+                continue;
+            }
+
+            // Проверка куска по хешу слоя из медиаинфо (корень поддерева Меркла, BEP 52).
+            var expected = Convert.ToHexString(expectedPieces[index]).ToLowerInvariant();
+            var actual = Convert.ToHexString(MediaPieceHasher.ComputeChunkHash(piece, offer.PieceLength)).ToLowerInvariant();
+            if (!string.Equals(actual, expected, StringComparison.Ordinal))
+            {
+                _cache.RemovePiece(offer.MediaId, index);
+                broken.Add(index);
+            }
         }
 
-        // Проверка кусков по хешам из медиаинфо (§4.4).
+        return broken;
+    }
+
+    /// <summary>Сборка файла из кусков кэша; null — кусок пропал.</summary>
+    private byte[]? Assemble(MediaOffer offer)
+    {
         var buffer = new MemoryStream();
         for (var index = 0; index < offer.PieceCount; index++)
         {
             var piece = _cache.LoadPiece(offer.MediaId, index);
             if (piece is null)
             {
-                return new MediaFetchResult(false, $"Кусок {index} не найден.", null, 0);
-            }
-
-            // Проверка куска по хешу слоя из медиаинфо (корень поддерева Меркла, BEP 52).
-            if (index < expectedPieces.Count)
-            {
-                var expected = Convert.ToHexString(expectedPieces[index]).ToLowerInvariant();
-                var actual = Convert.ToHexString(MediaPieceHasher.ComputeChunkHash(piece, offer.PieceLength)).ToLowerInvariant();
-                if (!string.Equals(actual, expected, StringComparison.Ordinal))
-                {
-                    return new MediaFetchResult(false, $"Кусок {index} не прошёл проверку хеша.", null, 0);
-                }
+                return null;
             }
 
             buffer.Write(piece);
         }
 
-        var content = buffer.ToArray();
+        return buffer.ToArray();
+    }
 
-        // Проверка файла целиком по SHA-256 (AC-03).
-        if (!string.IsNullOrEmpty(offer.Sha256)
-            && !string.Equals(Hash(content), offer.Sha256, StringComparison.Ordinal))
+    /// <summary>Удаление всех кусков раздачи: файл скачивается начино (AC-14).</summary>
+    private void RemoveAllPieces(MediaOffer offer)
+    {
+        for (var index = 0; index < offer.PieceCount; index++)
         {
-            return new MediaFetchResult(false, "Файл не прошёл проверку по SHA-256.", null, 0);
+            _cache.RemovePiece(offer.MediaId, index);
+        }
+    }
+
+    /// <summary>Объём уже скачанных кусков: после перезапуска это докачанный объём.</summary>
+    private long CachedBytes(MediaOffer offer)
+    {
+        long total = 0;
+        for (var index = 0; index < offer.PieceCount; index++)
+        {
+            total += _cache.LoadPiece(offer.MediaId, index)?.LongLength ?? 0;
         }
 
-        _cache.SaveFile(offer.MediaId, content);
-        return new MediaFetchResult(true, null, content, content.LongLength);
+        return total;
     }
 
     /// <summary>
