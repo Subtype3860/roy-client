@@ -15,11 +15,13 @@ public sealed class MediaExchange
 {
     private readonly IMediaCache _cache;
     private readonly INetworkSyncTransport _network;
+    private readonly MediaPolicyEngine? _policy;
 
-    public MediaExchange(IMediaCache cache, INetworkSyncTransport network)
+    public MediaExchange(IMediaCache cache, INetworkSyncTransport network, MediaPolicyEngine? policy = null)
     {
         _cache = cache;
         _network = network;
+        _policy = policy;
     }
 
     public bool IsAvailable => _network.IsAvailable;
@@ -32,9 +34,16 @@ public sealed class MediaExchange
         string mediaId,
         byte[] content,
         int pieceLength,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        MediaKind kind = MediaKind.Photo)
     {
         MediaPieceHasher.ValidatePieceLength(pieceLength);
+
+        // Место под файл освобождается до раскладки: квота хранилища соблюдается (MD-05).
+        if (_policy is not null)
+        {
+            await _policy.ApplyQuotaAsync(content.LongLength, cancellationToken).ConfigureAwait(false);
+        }
 
         // Файл режется на куски по piece length; их целостность проверяется по слою из медиаинфо.
         var pieceCount = content.Length == 0 ? 0 : (content.Length + pieceLength - 1) / pieceLength;
@@ -51,6 +60,9 @@ public sealed class MediaExchange
             pieceLength,
             pieceCount);
 
+        // Учёт записи: вид, объём и прогресс — для «Хранилища» и порядка вытеснения (MD-11).
+        _cache.Track(mediaId, kind, content.LongLength, content.LongLength);
+
         await _network.PublishMessageAsync(
             new SyncMessage(SyncMessageKinds.Media, channelId, BuildOffer(offer)),
             cancellationToken).ConfigureAwait(false);
@@ -66,7 +78,35 @@ public sealed class MediaExchange
         string channelId,
         MediaOffer offer,
         IReadOnlyList<byte[]> expectedPieces,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        MediaKind kind = MediaKind.Photo)
+    {
+        // Место под файл освобождается до загрузки (MD-05, AC-05).
+        if (_policy is not null)
+        {
+            await _policy.ApplyQuotaAsync(offer.Size, cancellationToken).ConfigureAwait(false);
+        }
+
+        _cache.Track(offer.MediaId, kind, offer.Size, 0);
+
+        // Активная загрузка не вытесняется, пока идёт приём (MD-05).
+        _cache.SetActive(offer.MediaId, true);
+
+        try
+        {
+            return await FetchCoreAsync(channelId, offer, expectedPieces, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _cache.SetActive(offer.MediaId, false);
+        }
+    }
+
+    private async Task<MediaFetchResult> FetchCoreAsync(
+        string channelId,
+        MediaOffer offer,
+        IReadOnlyList<byte[]> expectedPieces,
+        CancellationToken cancellationToken)
     {
         var missing = new List<int>();
         for (var index = 0; index < offer.PieceCount; index++)
@@ -172,6 +212,8 @@ public sealed class MediaExchange
                     continue;
                 }
 
+                _cache.AddUploaded(mediaId, piece.Length);
+
                 var response = new MediaPieceMessage(mediaId, index, Hash(piece), piece);
                 var body = response.ToJson();
                 body["action"] = MediaMessageKinds.Piece;
@@ -197,6 +239,7 @@ public sealed class MediaExchange
                 }
 
                 _cache.SavePiece(piece.MediaId, piece.Index, piece.Data);
+                _cache.AddReceived(piece.MediaId, piece.Data.Length);
             }
         }
 

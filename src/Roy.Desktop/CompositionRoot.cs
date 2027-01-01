@@ -63,8 +63,17 @@ internal static class CompositionRoot
 
         // Медиа-конвейер (PoC этапа 0, §5.7–§5.8): конвертация, валидация, кэш и публикация.
         var mediaConverter = new SkiaMediaPipeline();
-        var mediaCache = new FileMediaCache(paths.DataDirectory);
+        var mediaCache = new FileMediaCache(paths.DataDirectory, clock);
         var publishMedia = new PublishMediaPost(store, vault, signer, clock, mediaConverter);
+
+        // Политика хранилища: лимит кэша, вытеснение и переключатели передач (MD-04…MD-06).
+        var deviceStorage = new DesktopDeviceStorage(paths.DataDirectory);
+        var mediaPolicy = new MediaPolicyEngine(
+            mediaCache,
+            store,
+            deviceStorage,
+            new DesktopNetworkConditions(),
+            new DesktopPowerConditions());
 
         MainWindowViewModel? shell = null;
 
@@ -85,6 +94,7 @@ internal static class CompositionRoot
             mediaConverter,
             publishMedia,
             () => DemoImageFactory.CreateSamplePng());
+        var storageView = new StorageViewModel(mediaPolicy, mediaCache);
 
         // Модули захвата и вывода: платформенные адаптеры с запасными источниками (§4.2, §4.3).
         var camera = CreateCamera();
@@ -130,6 +140,7 @@ internal static class CompositionRoot
             identity,
             mediaPipelineView,
             callView,
+            storageView,
             calls,
             sync,
             network,

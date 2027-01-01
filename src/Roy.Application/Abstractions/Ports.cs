@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Roy.Core.Channels;
 using Roy.Core.Identity;
+using Roy.Core.Media;
 using Roy.Core.Protocol;
 
 namespace Roy.Application.Abstractions;
@@ -134,7 +135,7 @@ public interface IMediaPipeline
 
 
 /// <summary>
-/// Локальное хранилище медиа: куски раздачи и собранные файлы (§5.6, §5.8).
+/// Локальное хранилище медиа: куски раздачи, собранные файлы и учёт объёма (§5.6, §5.8).
 /// Файл попадает в кэш только после проверки по SHA-256 и валидации.
 /// </summary>
 public interface IMediaCache
@@ -150,7 +151,37 @@ public interface IMediaCache
 
     /// <summary>Читает собранный файл; null — файла нет.</summary>
     byte[]? LoadFile(string mediaId);
+
+    /// <summary>
+    /// Регистрирует или обновляет запись кэша: вид медиа, полный объём и полученный объём.
+    /// Это основа статистики «Хранилища» (MD-11) и порядка вытеснения (MD-05).
+    /// </summary>
+    void Track(string mediaId, MediaKind kind, long totalBytes, long receivedBytes);
+
+    /// <summary>
+    /// Отмечает активный просмотр или активную загрузку: такие записи не вытесняются (MD-05).
+    /// </summary>
+    void SetActive(string mediaId, bool active);
+
+    /// <summary>Последнее обращение к записи — по нему определяется порядок вытеснения.</summary>
+    void Touch(string mediaId);
+
+    /// <summary>Учёт отданных байтов: в интерфейсе показывается фактический объём раздачи (MD-11).</summary>
+    void AddUploaded(string mediaId, long bytes);
+
+    /// <summary>Учёт полученных байтов: прогресс загрузки виден в «Хранилище» (MD-11).</summary>
+    void AddReceived(string mediaId, long bytes);
+
+    /// <summary>Все записи кэша: основа политики квоты и экрана «Хранилище».</summary>
+    IReadOnlyList<MediaCacheEntry> ListEntries();
+
+    /// <summary>Полное удаление записи: файл, куски и учёт (MD-05, MD-12).</summary>
+    bool Remove(string mediaId);
+
+    /// <summary>Суммарный объём занятого кэша, байт.</summary>
+    long UsedBytes { get; }
 }
+
 
 /// <summary>Время: системное для подписей и монотонное для receivedAt (§5.4).</summary>
 public interface IClock

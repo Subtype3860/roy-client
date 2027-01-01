@@ -1,0 +1,129 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roy.Ui.Views.StorageView">
+
+    <Grid RowDefinitions="Auto,Auto,*" MaxWidth="860" HorizontalAlignment="Stretch">
+
+        <TextBlock Grid.Row="0" Text="Хранилище" Classes="h1" Margin="0,0,0,14" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
+            <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="40" />
+            <Button Content="Применить лимит" Command="{Binding ApplyLimitCommand}" Classes="primary" MinHeight="40" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2">
+            <StackPanel>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Место на устройстве" FontWeight="SemiBold" FontSize="15" />
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="Занято" Classes="muted" FontSize="12" />
+                                <TextBlock Text="{Binding OccupiedText}" FontSize="18" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock Text="Свободно" Classes="muted" FontSize="12" />
+                                <TextBlock Text="{Binding FreeText}" FontSize="18" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="2">
+                                <TextBlock Text="Лимит кэша" Classes="muted" FontSize="12" />
+                                <TextBlock Text="{Binding LimitText}" FontSize="18" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="{Binding DeviceText}" Classes="muted" FontSize="12" />
+                        <TextBlock Text="{Binding ReserveLine}" Classes="muted" FontSize="12" />
+                        <TextBlock Text="{Binding StatusText}" FontSize="13" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Лимит хранилища" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding MaxLimitText}" Classes="muted" FontSize="12" />
+                        <Slider Minimum="0" Maximum="{Binding MaxLimitGigabytes}" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding LimitGigabytes}" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="Выбрано" Classes="muted" FontSize="12" />
+                            <TextBlock Grid.Column="1" Text="{Binding LimitGigabytes, StringFormat='{}{0:0} ГБ'}"
+                                       FontWeight="SemiBold" FontSize="13" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Передачи" FontWeight="SemiBold" FontSize="15" />
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="Скачивать автоматически" FontSize="14" />
+                                <TextBlock Text="Медиа из моих каналов" Classes="muted" FontSize="12" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoDownload}" OnContent="Вкл" OffContent="Выкл"
+                                          Command="{Binding SetAutoDownloadCommand}" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="Только по Wi‑Fi" FontSize="14" />
+                                <TextBlock Text="Не расходовать мобильный интернет" Classes="muted" FontSize="12" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding UnmeteredOnly}" OnContent="Вкл" OffContent="Выкл"
+                                          Command="{Binding SetUnmeteredOnlyCommand}" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="Раздавать на зарядке" FontSize="14" />
+                                <TextBlock Text="Чтобы не разряжать батарею" Classes="muted" FontSize="12" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding SeedOnCharging}" OnContent="Вкл" OffContent="Выкл"
+                                          Command="{Binding SetSeedOnChargingCommand}" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <TextBlock Text="{Binding TransferNotice}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Последние на устройстве" FontWeight="SemiBold" FontSize="15" />
+                        <ItemsControl ItemsSource="{Binding Files}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,4">
+                                        <StackPanel Grid.Column="0" Spacing="2">
+                                            <TextBlock Text="{Binding Title}" FontSize="14" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Kind}" Classes="muted" FontSize="12" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Size}" FontSize="13" />
+                                            <TextBlock Text="{Binding Progress}" Classes="muted" FontSize="12" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding State}" Classes="muted" FontSize="12" />
+                                            <Button Content="Удалить"
+                                                    Command="{Binding $parent[ItemsControl].DataContext.RemoveFileCommand}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding ErrorText}" Foreground="{StaticResource DangerBrush}"
+                           TextWrapping="Wrap" Margin="0,4,0,8" />
+
+                <Border Background="{StaticResource OrangeSoftBrush}" CornerRadius="12" Padding="16" Margin="0,0,0,12">
+                    <TextBlock Text="Пока новость хранится у вас, вы помогаете ей раздаваться. Сервера нет — только телефоны."
+                               FontSize="12" TextWrapping="Wrap" />
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+    </Grid>
+</UserControl>

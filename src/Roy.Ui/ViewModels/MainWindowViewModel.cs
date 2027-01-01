@@ -45,6 +45,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         IdentityViewModel identity,
         MediaPipelineViewModel mediaPipeline,
         CallViewModel call,
+        StorageViewModel storage,
         ICallService calls,
         SyncChannelEvents sync,
         NetworkBootstrap network,
@@ -64,6 +65,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Identity = identity;
         MediaPipeline = mediaPipeline;
         Call = call;
+        Storage = storage;
         CurrentView = feed;
     }
 
@@ -84,6 +86,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>Проверка WebRTC-стека и модуля захвата на устройстве (PoC этапа 0, §5.10).</summary>
     public CallViewModel Call { get; }
+
+    /// <summary>Экран «Хранилище»: лимит кэша, занятое место и переключатели передач (ST-01, MD-11).</summary>
+    public StorageViewModel Storage { get; }
 
     /// <summary>Подпись кнопки синхронизации: в компактной раскладке — коротко (§9.6).</summary>
     public string SyncButtonLabel => ShowNavigation ? "Синхронизация" : "⟳";
@@ -141,6 +146,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (string.Equals(StartupOptions.Screen, "identity", StringComparison.OrdinalIgnoreCase))
         {
             await OpenIdentityAsync().ConfigureAwait(true);
+        }
+        else if (string.Equals(StartupOptions.Screen, "storage", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenStorageAsync().ConfigureAwait(true);
         }
         else if (string.Equals(StartupOptions.Screen, "compose", StringComparison.OrdinalIgnoreCase))
         {
@@ -273,6 +282,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         CurrentView = Call;
         StatusText = "Звонок 1:1: выбор собеседника, входящие вызовы, видео и звук.";
+    }
+
+    /// <summary>Экран «Хранилище»: лимит кэша, занятое место и переключатели передач (ST-01, MD-04).</summary>
+    [RelayCommand]
+    private async Task OpenStorageAsync()
+    {
+        await Storage.RefreshAsync().ConfigureAwait(true);
+        CurrentView = Storage;
+        StatusText = "Хранилище: лимит кэша, занятое место и файлы на устройстве.";
     }
 
     /// <summary>Экран «Личность»: полный ключ в QR, резервная копия и импорт (ID-02, ID-05).</summary>

@@ -1,5 +1,35 @@
 namespace Roy.Platform.Abstractions;
 
+/// <summary>Ёмкость и свободное место на накопителе устройства (MD-04, MD-05).</summary>
+public interface IDeviceStorage
+{
+    /// <summary>Общая ёмкость носителя, байт; 0 — неизвестно.</summary>
+    long TotalBytes { get; }
+
+    /// <summary>Свободное место на носителе, байт; 0 — неизвестно.</summary>
+    long FreeBytes { get; }
+}
+
+/// <summary>Состояние сети: безлимитная ли она (MD-06).</summary>
+public interface INetworkConditions
+{
+    /// <summary>Есть ли подключение к сети.</summary>
+    bool IsConnected { get; }
+
+    /// <summary>
+    /// Сеть без тарификации трафика (Wi-Fi, проводная). Если определить нельзя,
+    /// трафик считается тарифицируемым: так ограничение «только по Wi-Fi» соблюдается.
+    /// </summary>
+    bool IsUnmetered { get; }
+}
+
+/// <summary>Состояние питания: работа от сети или от батареи (MD-06).</summary>
+public interface IPowerConditions
+{
+    /// <summary>Устройство питается от сети (на ПК — питание от розетки).</summary>
+    bool IsOnAcPower { get; }
+}
+
 /// <summary>Платформенное хранилище секретов: DPAPI, Keychain, Keystore, libsecret (§4.2).</summary>
 public interface ISecretStore
 {
