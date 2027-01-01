@@ -6,6 +6,7 @@
     <RootNamespace>Roy.Desktop</RootNamespace>
     <Description>Настольная голова клиента (Windows, Linux, macOS).</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>roy.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

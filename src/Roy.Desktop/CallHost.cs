@@ -91,7 +91,7 @@ internal static class CallHost
                 cancellationToken).ConfigureAwait(false);
         }
 
-        var scenario = new NetworkCallScenario(transport);
+        var scenario = new NetworkCallScenario(transport, new CallSignalAuthenticator(vault, signer, store));
         var report = await scenario.RunAsync(
             new NetworkCallRequest(
                 options.Role,

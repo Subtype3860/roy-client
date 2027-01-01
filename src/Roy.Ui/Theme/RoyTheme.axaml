@@ -8,7 +8,7 @@
     <SolidColorBrush x:Key="ForestBrush" Color="#13241B" />
     <SolidColorBrush x:Key="OrangeBrush" Color="#FF4500" />
     <SolidColorBrush x:Key="OrangeSoftBrush" Color="#FBE3D7" />
-    <SolidColorBrush x:Key="DangerBrush" Color="#C95034" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#B3261E" />
     <SolidColorBrush x:Key="MutedBrush" Color="#687168" />
     <SolidColorBrush x:Key="LineBrush" Color="#DAD4C6" />
     <SolidColorBrush x:Key="BarBrush" Color="#E9E4D8" />

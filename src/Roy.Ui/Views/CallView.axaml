@@ -59,7 +59,7 @@
                            Foreground="#9FB0A6" FontSize="12" TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="10">
                     <Button Content="Отклонить" Command="{Binding RejectCallCommand}"
-                            Foreground="#E4583F" MinHeight="48" MinWidth="140" />
+                            Foreground="#F2555A" MinHeight="48" MinWidth="140" />
                     <Button Content="Только звук" Command="{Binding AcceptAudioCallCommand}"
                             Foreground="White" MinHeight="48" MinWidth="140" />
                     <Button Content="Принять видео" Command="{Binding AcceptVideoCallCommand}"
@@ -98,7 +98,7 @@
                 <Button Content="{Binding SpeakerLabel}" Command="{Binding ToggleSpeakerCommand}" MinHeight="48" MinWidth="160" />
                 <Button Content="Повернуть" Command="{Binding RotateCameraCommand}" MinHeight="48" MinWidth="140" />
                 <Button Content="Завершить" Command="{Binding EndCallCommand}" MinHeight="48" MinWidth="140"
-                        Foreground="#E4583F" />
+                        Foreground="#F2555A" />
             </StackPanel>
         </Grid>
 

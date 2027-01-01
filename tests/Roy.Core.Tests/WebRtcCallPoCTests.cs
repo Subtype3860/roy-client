@@ -22,11 +22,18 @@ public sealed class WebRtcCallPoCTests : IDisposable
 
     private readonly List<LibP2pSyncTransport> _transports = [];
 
+    private readonly List<CallSignalFixture> _fixtures = [];
+
     public void Dispose()
     {
         foreach (var transport in _transports)
         {
             transport.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
+        foreach (var fixture in _fixtures)
+        {
+            fixture.Dispose();
         }
 
         if (Directory.Exists(_root))
@@ -55,8 +62,12 @@ public sealed class WebRtcCallPoCTests : IDisposable
         transportB.AddPeer(transportA.ListenAddress);
         transportA.AddPeer(transportB.ListenAddress);
 
-        var signalingA = new CallSignaling(transportA);
-        var signalingB = new CallSignaling(transportB);
+        var fixtureA = new CallSignalFixture(_root, "a");
+        var fixtureB = new CallSignalFixture(_root, "b");
+        _fixtures.AddRange([fixtureA, fixtureB]);
+
+        var signalingA = new CallSignaling(transportA, fixtureA.Authenticator);
+        var signalingB = new CallSignaling(transportB, fixtureB.Authenticator);
 
         using var peerA = new WebRtcPeer();
         using var peerB = new WebRtcPeer();

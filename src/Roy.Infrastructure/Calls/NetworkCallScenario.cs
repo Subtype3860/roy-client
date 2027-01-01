@@ -20,14 +20,19 @@ namespace Roy.Infrastructure.Calls;
 public sealed class NetworkCallScenario : INetworkCallService
 {
     private readonly INetworkSyncTransport _transport;
+    private readonly ICallSignalAuthenticator _authenticator;
 
-    public NetworkCallScenario(INetworkSyncTransport transport) => _transport = transport;
+    public NetworkCallScenario(INetworkSyncTransport transport, ICallSignalAuthenticator authenticator)
+    {
+        _transport = transport;
+        _authenticator = authenticator;
+    }
 
     public async Task<NetworkCallReport> RunAsync(
         NetworkCallRequest request,
         CancellationToken cancellationToken = default)
     {
-        var signaling = new CallSignaling(_transport);
+        var signaling = new CallSignaling(_transport, _authenticator);
         var isCaller = request.Role == CallScenarioRole.Caller;
 
         // Слоты соединений (§5.10): «a» — медиа от вызывающего к вызываемому,

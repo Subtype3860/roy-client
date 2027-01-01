@@ -27,6 +27,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     private readonly INetworkSyncTransport _transport;
     private readonly IPeerDirectory _peers;
     private readonly ICallHistoryStore _history;
+    private readonly ICallSignalAuthenticator _authenticator;
     private readonly ICameraCapture _camera;
     private readonly IMicrophoneCapture _microphone;
     private readonly IAudioPlayback _speaker;
@@ -93,6 +94,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         INetworkSyncTransport transport,
         IPeerDirectory peers,
         ICallHistoryStore history,
+        ICallSignalAuthenticator authenticator,
         ICameraCapture camera,
         IMicrophoneCapture microphone,
         IAudioPlayback speaker,
@@ -102,6 +104,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         _transport = transport;
         _peers = peers;
         _history = history;
+        _authenticator = authenticator;
         _camera = camera;
         _microphone = microphone;
         _speaker = speaker;
@@ -133,7 +136,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _transport.SubscribeChannel(CallTopic.Inbox(_transport.PeerId));
 
-        var signaling = new CallSignaling(_transport);
+        var signaling = new CallSignaling(_transport, _authenticator);
         _signalSubscription = signaling.Subscribe(HandleSignal);
 
         _loop = Task.Run(() => RunLoopAsync(_cts.Token), CancellationToken.None);
@@ -959,7 +962,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             return;
         }
 
-        var signaling = new CallSignaling(_transport);
+        var signaling = new CallSignaling(_transport, _authenticator);
 
         switch (payload)
         {

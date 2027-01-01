@@ -13,8 +13,14 @@ namespace Roy.Core.Tests;
 /// </summary>
 public sealed class P2PCallServiceTests : IDisposable
 {
+    private readonly string _root = Path.Combine(
+        AppContext.BaseDirectory,
+        "test-data",
+        "call-service-" + Guid.NewGuid().ToString("N"));
+
     private readonly List<LibP2pSyncTransport> _transports = [];
     private readonly List<P2PCallService> _services = [];
+    private readonly List<CallSignalFixture> _fixtures = [];
 
     public void Dispose()
     {
@@ -26,6 +32,16 @@ public sealed class P2PCallServiceTests : IDisposable
         foreach (var transport in _transports)
         {
             transport.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
+        foreach (var fixture in _fixtures)
+        {
+            fixture.Dispose();
+        }
+
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, recursive: true);
         }
     }
 
@@ -236,10 +252,14 @@ public sealed class P2PCallServiceTests : IDisposable
     {
         var peers = new InMemoryPeers();
 
+        var fixture = new CallSignalFixture(_root, "svc-" + Guid.NewGuid().ToString("N"));
+        _fixtures.Add(fixture);
+
         var service = new P2PCallService(
             transport,
             peers,
             history,
+            fixture.Authenticator,
             new SyntheticCameraCapture(320, 180),
             new SyntheticMicrophoneCapture(),
             playback,

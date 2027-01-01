@@ -91,10 +91,13 @@ internal static class CompositionRoot
         var speaker = CreateSpeaker();
 
         // Звонок 1:1: два медиа-слота, сигналинг по P2P-каналу (§5.10, CA-01…CA-08).
+        var callAuthenticator = new CallSignalAuthenticator(vault, signer, store);
+
         var calls = new P2PCallService(
             transport,
             store,
             store,
+            callAuthenticator,
             camera,
             microphone,
             speaker,

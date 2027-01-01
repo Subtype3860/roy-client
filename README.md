@@ -9,6 +9,28 @@
 > Целевые ОС версии 1.0: Windows, Linux, macOS, Android, iOS. Облачные зеркала исключены —
 > вся раздача медиа только по P2P.
 
+## Фирменный стиль
+
+Знак «Рой» — рой шершней: геральдический щит в форме ячейки улья, крылья из трёх
+сцепленных гексагональных ячеек, в центре — крупный шершень и убывающий рой за ним.
+Плоский вектор, читается с 16 px.
+
+| Файл | Что это |
+|---|---|
+| `docs/brand/roy-emblem.png` | эмблема на бумажном фоне — для README и документации |
+| `src/Roy.Ui/Assets/roy-icon.png` | иконка приложения: та же эмблема на тёмно-лесовой плитке |
+| `src/Roy.Desktop/roy.ico` | иконка настольного бинаря (ICO-контейнер с тем же PNG) |
+
+| Токен темы | Цвет | Роль |
+|---|---|---|
+| `PaperBrush` | `#F3F0E8` | бумага, фон приложения |
+| `ForestBrush` | `#13241B` | тёмный лес, шапка и плитки |
+| `OrangeBrush` | `#FF4500` | акцент: primary-кнопки, шершни, рамки |
+| `OrangeSoftBrush` | `#FBE3D7` | мягкая подложка чипов и плашек |
+| `DangerBrush` | `#B3261E` | ошибки и «опасные» действия |
+| `InkBrush` | `#16201A` | чернила, основной текст |
+| `LineBrush` | `#DAD4C6` | разделители и рамки |
+
 ## Что собрано сейчас
 
 Вертикальный срез этапа 1 «Ядро» (§12.1) с **настоящей сетью libp2p (gossipsub)**.
@@ -48,7 +70,7 @@
 | CM-01…CM-03 комментарии | `Roy.Application/UseCases/PublishComment.cs`, `ReadComments.cs` |
 | §5.3 домен подписи типа события | `Roy.Core/Protocol/EventModel.cs` (`SignatureDomain.ForEvent`) |
 | §5.6 локальное хранилище | `Roy.Infrastructure/Storage/LiteDbLocalStore.cs` |
-| §9.3 визуальный язык | `Roy.Ui/Theme/RoyTheme.axaml`, `RoyStyles.axaml` — бумага `#F3F0E8`, тёмный лес `#13241B`, оранжевый акцент `#FF4500` |
+| §9.3 визуальный язык | `Roy.Ui/Theme/RoyTheme.axaml`, `RoyStyles.axaml` — бумага `#F3F0E8`, тёмный лес `#13241B`, оранжевый акцент `#FF4500`, ошибки `#B3261E`; знак и иконка — «Фирменный стиль» |
 | §9.6 адаптивная вёрстка: 600 dp и 1024 dp | `Roy.Ui/ViewModels/MainWindowViewModel.cs` (`ApplyLayout`), `Roy.Ui/Views/MainWindow.axaml` |
 | §9.7 макет медиаредактора в редакторе новости | `Roy.Ui/ViewModels/MediaEditorViewModel.cs`, `Roy.Ui/Views/MediaEditorPanel.axaml` |
 | §5.7 фото → статичный WebP, без метаданных | `Roy.Infrastructure/Media/SkiaMediaPipeline.cs`, `Roy.Core/Media/MediaLimits.cs` |
