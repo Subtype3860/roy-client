@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-macos</TargetFramework>
+    <RootNamespace>Roy.Platform.Macos</RootNamespace>
+    <Description>Платформенные адаптеры для macOS: камера через AVFoundation (§4.3).</Description>
+    <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Roy.Core\Roy.Core.csproj" />
+    <ProjectReference Include="..\Roy.Platform.Abstractions\Roy.Platform.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

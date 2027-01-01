@@ -2,7 +2,10 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- На macOS собирается ещё и вариант под платформу: в нём доступна камера
+         через AVFoundation. На Windows и Linux остаётся только общий вариант. -->
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('OSX'))">net10.0;net10.0-macos</TargetFrameworks>
+    <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('OSX'))">net10.0</TargetFrameworks>
     <RootNamespace>Roy.Desktop</RootNamespace>
     <!-- Имя исполняемого файла одинаково на всех платформах: Roy.exe, Roy, Roy.app. -->
     <AssemblyName>Roy</AssemblyName>
@@ -21,6 +24,11 @@
     <ProjectReference Include="..\Roy.Application\Roy.Application.csproj" />
     <ProjectReference Include="..\Roy.Infrastructure\Roy.Infrastructure.csproj" />
     <ProjectReference Include="..\Roy.Platform.Desktop\Roy.Platform.Desktop.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-macos'">
+    <!-- Камера macOS: модуль живёт под платформенную рабочую нагрузку .NET. -->
+    <ProjectReference Include="..\Roy.Platform.Macos\Roy.Platform.Macos.csproj" />
   </ItemGroup>
 
 </Project>

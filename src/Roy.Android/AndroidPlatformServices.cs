@@ -27,9 +27,12 @@ public static class AndroidPlatformServices
             new GenericDeviceStorage(paths.DataDirectory),
             new AndroidNetworkConditions(),
             new AndroidPowerConditions(),
-            new SyntheticCameraCapture(640, 360, "Тестовый узор (модуль камеры для Android ещё не сделан)"),
+            new FallbackCameraCapture(
+                new AndroidCameraCapture(),
+                new SyntheticCameraCapture(640, 360, "Тестовый узор (камера не открылась)")),
             new SyntheticMicrophoneCapture(),
-            new SilentAudioPlayback())
+            new SilentAudioPlayback(),
+            new AndroidPermissions())
         {
             PlatformName = "Android",
         };

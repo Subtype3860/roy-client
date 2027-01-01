@@ -33,6 +33,8 @@
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>NSCameraUsageDescription</key>
+	<string>Рой включает камеру только на время звонка, чтобы показать ваш видеообраз собеседнику.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Рой соединяется с пирами в локальной сети, чтобы принять и передать события канала.</string>
 	<key>NSBonjourServices</key>

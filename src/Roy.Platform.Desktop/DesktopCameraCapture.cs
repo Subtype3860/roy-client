@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Roy.Core.Camera;
 using Roy.Platform.Abstractions;
 
 namespace Roy.Platform.Desktop;
@@ -282,24 +283,10 @@ public sealed class DesktopCameraCapture : ICameraCapture, IDisposable
         // здесь нельзя, иначе другие экземпляры модуля останутся без камеры.
     }
 
-    /// <summary>Поворот изображения на 90 градусов по часовой стрелке.</summary>
+    /// <summary>
+    /// Поворот изображения на 90 градусов по часовой стрелке. Общая формула
+    /// поворота живёт в ядре: одинаково для всех платформ (CA-07).
+    /// </summary>
     internal static byte[] RotateBgra(byte[] source, int width, int height)
-    {
-        var result = new byte[source.Length];
-
-        for (var y = 0; y < height; y++)
-        {
-            for (var x = 0; x < width; x++)
-            {
-                var from = ((y * width) + x) * 4;
-                var to = ((x * (height - 1 - y)) + y) * 4;
-                result[to] = source[from];
-                result[to + 1] = source[from + 1];
-                result[to + 2] = source[from + 2];
-                result[to + 3] = source[from + 3];
-            }
-        }
-
-        return result;
-    }
+        => CameraPolicy.RotateBgra(source, width, height);
 }

@@ -166,7 +166,8 @@ public static class AppComposition
             services.Microphone,
             services.Speaker,
             tracePath: Roy.Ui.StartupOptions.CallTracePath,
-            ice: ice);
+            ice: ice,
+            permissions: services.Permissions);
         var callView = new CallViewModel(calls, store, store, services.Camera, services.Microphone, services.Notifier);
 
         // Встроенный WebM-плеер ленты (§5.8, PL-01): свой декодер VP9 и Opus,

@@ -54,7 +54,8 @@ internal static class CompositionRoot
             new DesktopPowerConditions(),
             CreateCamera(),
             CreateMicrophone(),
-            CreateSpeaker())
+            CreateSpeaker(),
+            new DesktopPermissions())
         {
             DataRootNotice = notice,
             PlatformName = "Настольная ОС",
@@ -64,23 +65,37 @@ internal static class CompositionRoot
     }
 
     /// <summary>
-    /// Камера: устройство Windows, иначе — тестовый узор.
+    /// Камера: устройство текущей ОС, иначе — тестовый узор.
     /// Найденное устройство дополнительно страхуется откатом на тестовый узор:
     /// если система не даёт камеру открыть, об этом прямо сообщается в следе
     /// и в интерфейсе, а не выдаётся узор за живую картинку (CA-08).
     /// </summary>
     private static ICameraCapture CreateCamera()
     {
+        var fallback = new SyntheticCameraCapture(640, 360, "Тестовый узор (камера не открылась)");
+
         if (OperatingSystem.IsWindows())
         {
             // Перечисление камер идёт в фоне, поэтому решение о запасном источнике
             // принимается при включении камеры, а не при запуске приложения.
-            return new FallbackCameraCapture(
-                new DesktopCameraCapture(),
-                new SyntheticCameraCapture(640, 360, "Тестовый узор (камера не открылась)"));
+            return new FallbackCameraCapture(new DesktopCameraCapture(), fallback);
         }
 
-        return new SyntheticCameraCapture(640, 360);
+        if (OperatingSystem.IsLinux())
+        {
+            // Linux: Video4Linux2 — устройства /dev/videoN (§4.2).
+            return new FallbackCameraCapture(new V4L2CameraCapture(), fallback);
+        }
+
+#if OSX
+        if (OperatingSystem.IsMacOS())
+        {
+            // macOS: AVFoundation — встроенная камера (§4.2).
+            return new FallbackCameraCapture(new Roy.Platform.Macos.MacOsCameraCapture(), fallback);
+        }
+#endif
+
+        return fallback;
     }
 
     /// <summary>Микрофон: устройство Windows, иначе — тестовый сигнал.</summary>

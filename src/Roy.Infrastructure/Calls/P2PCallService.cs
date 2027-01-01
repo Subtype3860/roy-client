@@ -41,6 +41,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     private readonly IAudioPlayback _speaker;
     private readonly CallVideoProfile _profile;
     private readonly TimeSpan _linkGrace;
+    private readonly IPermissionService? _permissions;
 
     private readonly object _gate = new();
     private readonly Queue<byte[]> _videoSamples = new();
@@ -122,7 +123,8 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         CallVideoProfile? profile = null,
         string? tracePath = null,
         CallIceSettings? ice = null,
-        TimeSpan? linkGrace = null)
+        TimeSpan? linkGrace = null,
+        IPermissionService? permissions = null)
     {
         _transport = transport;
         _peers = peers;
@@ -139,6 +141,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             CallCodecPolicy.StartHeight,
             25);
         _linkGrace = linkGrace ?? DefaultLinkGrace;
+        _permissions = permissions;
     }
 
     public event Action<CallUiStatus>? StatusChanged;
@@ -936,7 +939,16 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     {
         if (_requestedVideo && _peerVideo)
         {
-            _camera.Start();
+            if (_permissions is null)
+            {
+                _camera.Start();
+            }
+            else
+            {
+                // Разрешение на камеру запрашивается на время звонка (§4.3, CA-08):
+                // без него звонок идёт без видео, а причина попадает в след.
+                _ = StartCameraWithPermissionAsync();
+            }
         }
 
         _microphone.Start();
@@ -954,6 +966,30 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
 
         _tracedCamera = _camera.DeviceName;
         _tracedCameraError = ErrorText(_camera.LastStartError);
+    }
+
+    /// <summary>
+    /// Включение камеры с разрешением системы: без разрешения звонок идёт без видео,
+    /// и это видно в следе звонка, а не прячется (§4.3, CA-08).
+    /// </summary>
+    private async Task StartCameraWithPermissionAsync()
+    {
+        try
+        {
+            var granted = await _permissions!.EnsureCameraAsync().ConfigureAwait(false);
+            if (!granted)
+            {
+                Trace("camera permission denied: звонок без видео");
+                return;
+            }
+
+            _camera.Start();
+            Trace($"camera permission granted camera=\"{DeviceName(_camera.DeviceName)}\"");
+        }
+        catch (Exception ex)
+        {
+            Trace("camera permission error: " + ex.Message);
+        }
     }
 
     /// <summary>Имя устройства для следа: пустое имя не оставляет дыру в отчёте.</summary>

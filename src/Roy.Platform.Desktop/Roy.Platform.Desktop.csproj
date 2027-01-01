@@ -12,6 +12,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Общие правила камеры и перевод кадра в BGRA живут в домене (§4.2). -->
+    <ProjectReference Include="..\Roy.Core\Roy.Core.csproj" />
     <ProjectReference Include="..\Roy.Platform.Abstractions\Roy.Platform.Abstractions.csproj" />
   </ItemGroup>
 

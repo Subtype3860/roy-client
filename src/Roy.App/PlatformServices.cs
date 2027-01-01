@@ -19,7 +19,8 @@ public sealed record PlatformServices(
     IPowerConditions Power,
     ICameraCapture Camera,
     IMicrophoneCapture Microphone,
-    IAudioPlayback Speaker)
+    IAudioPlayback Speaker,
+    IPermissionService? Permissions = null)
 {
     /// <summary>
     /// Сообщение для пользователя о выбранном каталоге данных, если основной

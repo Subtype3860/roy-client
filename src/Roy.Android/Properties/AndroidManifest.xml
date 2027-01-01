@@ -5,6 +5,10 @@
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+  <!-- Камера: доступ берётся только на время звонка (§4.3, CA-08). -->
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+
   <!-- Уведомления о входящем звонке и о фоновой работе (§4.3, ST-02). -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

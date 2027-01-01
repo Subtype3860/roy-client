@@ -26,9 +26,12 @@ public static class IosPlatformServices
             new GenericDeviceStorage(paths.DataDirectory),
             new GenericNetworkConditions(),
             new IosPowerConditions(),
-            new SyntheticCameraCapture(640, 360, "Тестовый узор (модуль камеры для iOS ещё не сделан)"),
+            new FallbackCameraCapture(
+                new IosCameraCapture(),
+                new SyntheticCameraCapture(640, 360, "Тестовый узор (камера не открылась)")),
             new SyntheticMicrophoneCapture(),
-            new SilentAudioPlayback())
+            new SilentAudioPlayback(),
+            new IosPermissions())
         {
             PlatformName = "iOS",
         };
