@@ -47,6 +47,15 @@ public sealed partial class ChannelViewModel : ViewModelBase
     /// <summary>Авторы канала и их роли (AU-02).</summary>
     public ObservableCollection<ChannelAuthorItem> Authors { get; } = [];
 
+    /// <summary>
+    /// Получатель по умолчанию — владелец канала (DM-01). Если авторов несколько,
+    /// выбор остаётся за пользователем: у каждого автора своя кнопка «Написать».
+    /// </summary>
+    public ChannelAuthorItem? DefaultRecipient { get; private set; }
+
+    /// <summary>Можно ли открыть диалог с владельцем прямо из шапки канала.</summary>
+    public bool CanWriteToOwner => DefaultRecipient is not null && _onWrite is not null;
+
     /// <summary>Последние новости канала (FE-01).</summary>
     public ObservableCollection<ChannelPostItem> Posts { get; } = [];
 
@@ -136,6 +145,14 @@ public sealed partial class ChannelViewModel : ViewModelBase
                     channelId,
                     Name));
             }
+
+            // Получатель по умолчанию — владелец канала (DM-01).
+            DefaultRecipient = Authors.FirstOrDefault(a =>
+                string.Equals(a.Role, ManifestRoles.Owner, StringComparison.Ordinal));
+        }
+        else
+        {
+            DefaultRecipient = null;
         }
 
         var subscriptions = await _store.LoadSubscribedChannelsAsync().ConfigureAwait(true);
@@ -157,6 +174,10 @@ public sealed partial class ChannelViewModel : ViewModelBase
 
         StatsText = $"{Posts.Count} новостей · {Authors.Count} {AuthorWord(Authors.Count)}";
         CacheSizeText = StorageViewModel.Format(_policy.GetChannelBytes(channelId));
+
+        // Получатель по умолчанию мог измениться — кнопка «Написать» это видит.
+        OnPropertyChanged(nameof(DefaultRecipient));
+        OnPropertyChanged(nameof(CanWriteToOwner));
     }
 
     /// <summary>Подписка или отписка: новости канала появляются или исчезают из ленты (CH-08).</summary>
@@ -187,6 +208,21 @@ public sealed partial class ChannelViewModel : ViewModelBase
         }
 
         await _onWrite(author).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Личный диалог с владельцем канала: получатель по умолчанию, когда авторов
+    /// несколько (DM-01). У каждого автора остаётся своя кнопка «Написать».
+    /// </summary>
+    [RelayCommand]
+    private async Task WriteToOwnerAsync()
+    {
+        if (_onWrite is null || DefaultRecipient is null)
+        {
+            return;
+        }
+
+        await _onWrite(DefaultRecipient).ConfigureAwait(true);
     }
 
     /// <summary>Открыть лист блокировки (экран 09).</summary>

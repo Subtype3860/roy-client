@@ -10,6 +10,8 @@
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
             <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="40" />
+            <Button Content="Написать" Command="{Binding WriteToOwnerCommand}" MinHeight="40"
+                    IsVisible="{Binding CanWriteToOwner}" />
             <Button Content="Заблокировать" Command="{Binding OpenBlockSheetCommand}" MinHeight="40"
                     Foreground="{StaticResource DangerBrush}" />
         </StackPanel>
