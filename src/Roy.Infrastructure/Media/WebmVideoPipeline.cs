@@ -1,5 +1,6 @@
 using SIPSorcery.VP9;
 using SIPSorceryMedia.Abstractions;
+using System.Diagnostics;
 using Roy.Application.Abstractions;
 using Roy.Core.Media;
 using SkiaSharp;
@@ -31,15 +32,20 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
     private const double FrameRateTolerance = 0.5;
 
     private readonly IVideoFrameDecoder _decoder;
+    private readonly long _budgetMs;
     private readonly object _gate = new();
 
-    public WebmVideoPipeline(IVideoFrameDecoder? decoder = null)
+    public WebmVideoPipeline(IVideoFrameDecoder? decoder = null, long? budgetMs = null)
     {
         _decoder = decoder ?? new Vp9VideoDecoder();
+        _budgetMs = budgetMs ?? VideoBudget.DesktopBudgetMs;
     }
 
     public VideoConversionResult ConvertVideo(byte[] source, VideoEdit? edit = null)
     {
+        // Время конвертации измеряется: по нему сверяется бюджет §10.1 (AC-22).
+        var watch = Stopwatch.StartNew();
+
         if (source.Length == 0)
         {
             return Failed("Файл видео пуст.");
@@ -97,15 +103,35 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
 
         var endMs = Math.Min(requestedEnd, sourceEnd);
 
-        // 4. Масштаб до 1080p (§5.7) и перекодирование в VP9.
-        var (width, height) = Fit(video.Width, video.Height);
+        // 4. Профиль публикации и перекодирование в VP9 (§5.7).
         var keepEvery = KeepEvery(video, frames, startMs, endMs);
+        var frameCount = CountFrames(frames, startMs, endMs, keepEvery);
+
+        // Декодировать начинаем с опорного кадра: без него межкадровые
+        // кадры не восстановятся.
+        var index = IndexOfKeyFrame(frames, startMs);
 
         // Кодировщик и декодер хранят состояние потока, поэтому конверсия
         // выполняется целиком под замком: один поток на один файл.
         lock (_gate)
         {
-            using var encoder = new VP9Codec(Bitrate(width, height), 8, KeyFrameInterval, 1)
+            // Профиль выбирается по прогнозу времени конвертации (§10.1, AC-22):
+            // если 1080p не укладывается в бюджет, включается 720p, затем 480p;
+            // если и это не укладывается — ролик предлагается сократить.
+            var choice = ChooseProfile(video, frames, source, startMs, endMs, keepEvery, frameCount, index);
+            if (choice.Size is null)
+            {
+                return Failed(
+                    $"Ролик не укладывается в бюджет конвертации ({_budgetMs / 60000} мин): "
+                    + $"сократите его до {choice.MaxSeconds} с (AC-22).",
+                    choice.Speed);
+            }
+
+            var (width, height) = Fit(video.Width, video.Height, choice.Size);
+
+            // Потоки кодировщика выбирает сам libvpx по размеру кадра и числу
+            // процессоров: однопоточного кодирования не хватает для бюджета §10.1.
+            using var encoder = new VP9Codec(Bitrate(width, height), 8, KeyFrameInterval, 0)
             {
                 // Файл кодируется не в реальном времени: частоту задаём сами.
                 FrameRate = TargetFrameRate,
@@ -115,10 +141,6 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
             var written = 0;
             var sinceStart = 0;
             var durationMs = 0L;
-
-            // Декодировать начинаем с опорного кадра: без него межкадровые
-            // кадры не восстановятся.
-            var index = IndexOfKeyFrame(frames, startMs);
 
             for (; index < frames.Count; index++)
             {
@@ -212,6 +234,8 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
                 return Failed(check.Error ?? "Результат конвертации не прошёл проверку.");
             }
 
+            watch.Stop();
+
             return new VideoConversionResult(
                 true,
                 null,
@@ -219,7 +243,13 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
                 width,
                 height,
                 durationMs > 0 ? durationMs : endMs - startMs,
-                hasAudio);
+                hasAudio)
+            {
+                ElapsedMs = watch.ElapsedMilliseconds,
+                Profile = VideoBudget.NameOf(choice.Size),
+                DecodeMsPerFrame = choice.Speed.DecodeMsPerFrame,
+                EncodeMsPerMegapixel = choice.Speed.EncodeMsPerMegapixel,
+            };
         }
     }
 
@@ -324,18 +354,229 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
         => (int)Math.Clamp(width * (double)height * MediaLimits.MaxVideoFrameRate / 2500d, 400, 8000);
 
     /// <summary>Размер кадра с учётом предела 1080p (§5.7).</summary>
-    private static (int Width, int Height) Fit(int width, int height)
+    /// <summary>Выбор профиля публикации по прогнозу времени конвертации (§10.1, AC-22).</summary>
+    private ProfileChoice ChooseProfile(
+        WebmTrackInfo video,
+        IReadOnlyList<WebmFrame> frames,
+        byte[] source,
+        long startMs,
+        long endMs,
+        int keepEvery,
+        int frameCount,
+        int keyFrameIndex)
+    {
+        var sourceSize = new VideoSize(video.Width, video.Height);
+        var speed = CalibrateSpeed(video, frames, source, startMs, endMs, keepEvery, keyFrameIndex);
+
+        // Калибровка не удалась — профиль не понижается: конвертация идёт как обычно.
+        if (speed.DecodeMsPerFrame <= 0 && speed.EncodeMsPerMegapixel <= 0)
+        {
+            return new ProfileChoice(VideoBudget.Profiles[0], 0, speed);
+        }
+
+        var profile = VideoBudget.Choose(
+            speed.EncodeMsPerMegapixel,
+            sourceSize,
+            frameCount,
+            _budgetMs,
+            speed.DecodeMsPerFrame);
+        if (profile is not null)
+        {
+            return new ProfileChoice(profile, 0, speed);
+        }
+
+        // Ни один профиль не укладывается: пользователю предлагается сократить ролик.
+        var limit = VideoBudget.MaxDurationSeconds(
+            speed.EncodeMsPerMegapixel,
+            sourceSize,
+            _budgetMs,
+            TargetFrameRate,
+            speed.DecodeMsPerFrame);
+        return new ProfileChoice(null, limit, speed);
+    }
+
+    /// <summary>
+    /// Измеренная скорость конвертации: декодирование исходника и кодирование результата
+    /// считаются отдельно (§10.1, AC-22).
+    /// </summary>
+    /// <param name="DecodeMsPerFrame">Стоимость декодирования одного кадра исходника, мс.</param>
+    /// <param name="EncodeMsPerMegapixel">Стоимость кодирования одного мегапикселя кадра, мс.</param>
+    private sealed record SpeedSample(double DecodeMsPerFrame, double EncodeMsPerMegapixel);
+
+    /// <summary>
+    /// Калибровка скорости конвертации: отдельно измеряется стоимость декодирования
+    /// исходника (она от профиля результата не зависит) и стоимость кодирования
+    /// (она падает вместе с числом пикселей). Без такого разделения прогноз
+    /// занижает время конвертации и профиль выбирается неверно (§10.1, AC-22).
+    /// </summary>
+    private SpeedSample CalibrateSpeed(
+        WebmTrackInfo video,
+        IReadOnlyList<WebmFrame> frames,
+        byte[] source,
+        long startMs,
+        long endMs,
+        int keepEvery,
+        int keyFrameIndex)
+    {
+        const int Samples = 6;
+
+        try
+        {
+            var samples = CollectSamples(frames, source, startMs, endMs, keepEvery, keyFrameIndex, Samples);
+            if (samples.Count == 0)
+            {
+                return new SpeedSample(0, 0);
+            }
+
+            // Отдельный декодер: состояние основного не сбивается калибровкой.
+            var decoder = new Vp9VideoDecoder();
+
+            // Декодирование: та же работа, что и при конвертации.
+            var decodeWatch = Stopwatch.StartNew();
+            var decoded = 0;
+
+            foreach (var data in samples)
+            {
+                if (decoder.Decode(data, video.Width, video.Height).Count > 0)
+                {
+                    decoded++;
+                }
+            }
+
+            decodeWatch.Stop();
+
+            // Кодирование: кадры кодируются в 1080p, стоимость переносится на другие
+            // профили по числу пикселей.
+            var (width, height) = Fit(video.Width, video.Height, VideoBudget.Profiles[0]);
+            using var encoder = new VP9Codec(Bitrate(width, height), 8, KeyFrameInterval, 0)
+            {
+                FrameRate = TargetFrameRate,
+            };
+
+            var encodeWatch = Stopwatch.StartNew();
+            var encoded = 0;
+
+            foreach (var data in samples)
+            {
+                foreach (var image in decoder.Decode(data, video.Width, video.Height))
+                {
+                    var scaled = Scale(image.Bgra, image.Width, image.Height, width, height);
+                    if (Encode(encoder, width, height, scaled, encoded == 0).Length == 0)
+                    {
+                        continue;
+                    }
+
+                    encoded++;
+                }
+            }
+
+            encodeWatch.Stop();
+
+            if (decoded == 0 || encoded == 0)
+            {
+                return new SpeedSample(0, 0);
+            }
+
+            var decodePerFrame = decodeWatch.Elapsed.TotalMilliseconds / decoded;
+            var encodePerFrame = encodeWatch.Elapsed.TotalMilliseconds / encoded;
+
+            return new SpeedSample(
+                decodePerFrame,
+                VideoBudget.MillisecondsPerMegapixel(encodePerFrame, width, height));
+        }
+        catch (Exception)
+        {
+            // Калибровка не удалась — профиль не понижается.
+            return new SpeedSample(0, 0);
+        }
+    }
+
+    /// <summary>Кадры для калибровки: несколько кадров ролика подряд.</summary>
+    private static List<byte[]> CollectSamples(
+        IReadOnlyList<WebmFrame> frames,
+        byte[] source,
+        long startMs,
+        long endMs,
+        int keepEvery,
+        int keyFrameIndex,
+        int limit)
+    {
+        var samples = new List<byte[]>();
+        var sinceStart = 0;
+
+        for (var index = keyFrameIndex; index < frames.Count && samples.Count < limit; index++)
+        {
+            var frame = frames[index];
+            if (frame.TimeMs >= endMs)
+            {
+                break;
+            }
+
+            if (frame.TimeMs < startMs)
+            {
+                continue;
+            }
+
+            if (sinceStart % keepEvery != 0)
+            {
+                sinceStart++;
+                continue;
+            }
+
+            sinceStart++;
+
+            var data = Slice(source, frame);
+            if (data.Length > 0)
+            {
+                samples.Add(data);
+            }
+        }
+
+        return samples;
+    }
+
+    /// <summary>Число кадров, которые попадут в результат: по нему считается прогноз.</summary>
+    private static int CountFrames(IReadOnlyList<WebmFrame> frames, long startMs, long endMs, int keepEvery)
+    {
+        var count = 0;
+        var sinceStart = 0;
+
+        foreach (var frame in frames)
+        {
+            if (frame.TimeMs >= endMs)
+            {
+                break;
+            }
+
+            if (frame.TimeMs < startMs)
+            {
+                continue;
+            }
+
+            if (sinceStart % keepEvery == 0)
+            {
+                count++;
+            }
+
+            sinceStart++;
+        }
+
+        return count;
+    }
+
+    /// <summary>Результат выбора профиля: размер кадра, предельная длительность и измеренная скорость.</summary>
+    private sealed record ProfileChoice(VideoSize? Size, int MaxSeconds, SpeedSample Speed);
+
+    private static (int Width, int Height) Fit(int width, int height, VideoSize profile)
     {
         if (width <= 0 || height <= 0)
         {
-            return (MediaLimits.MaxVideoWidth, MediaLimits.MaxVideoHeight);
+            return (profile.Width, profile.Height);
         }
 
         var scale = Math.Min(
             1d,
-            Math.Min(
-                (double)MediaLimits.MaxVideoWidth / width,
-                (double)MediaLimits.MaxVideoHeight / height));
+            Math.Min((double)profile.Width / width, (double)profile.Height / height));
 
         return (
             Math.Max(2, (int)Math.Round(width * scale / 2) * 2),
@@ -378,8 +619,12 @@ public sealed class WebmVideoPipeline : IVideoPipeline, IDisposable
     private static bool IsOpus(string codecId)
         => codecId.Contains("opus", StringComparison.OrdinalIgnoreCase);
 
-    private static VideoConversionResult Failed(string error)
-        => new(false, error, null, 0, 0, 0, false);
+    private static VideoConversionResult Failed(string error, SpeedSample? speed = null)
+        => new(false, error, null, 0, 0, 0, false)
+        {
+            DecodeMsPerFrame = speed?.DecodeMsPerFrame ?? 0,
+            EncodeMsPerMegapixel = speed?.EncodeMsPerMegapixel ?? 0,
+        };
 
     /// <summary>
     /// Кодировщик живёт только внутри конверсии, освобождать нечего:

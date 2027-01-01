@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Roy.Application.Abstractions;
 using Roy.Core.Identity;
@@ -115,6 +116,11 @@ public sealed class PublishMediaPost
         var attachments = new List<MediaAttachment>();
         var files = new List<(MediaAttachment Attachment, byte[] Content)>();
 
+        // Профиль и время конвертации показываются пользователю (§10.1, AC-22).
+        string? videoProfile = null;
+        long videoElapsedMs = 0;
+        var watch = Stopwatch.StartNew();
+
         for (var index = 0; index < sources.Count; index++)
         {
             // Правка кадра применяется к исходнику до конвертации (ME-01…ME-05).
@@ -152,6 +158,9 @@ public sealed class PublishMediaPost
                     Hashing.Sha256Hex(convertedVideo.Content),
                     null,
                     null);
+
+                videoProfile = convertedVideo.Profile;
+                videoElapsedMs = convertedVideo.ElapsedMs;
 
                 attachments.Add(videoAttachment);
                 files.Add((videoAttachment, convertedVideo.Content));
@@ -240,7 +249,14 @@ public sealed class PublishMediaPost
         // Файл раздаётся по P2P: куски у пиров, а в подписанном событии — описание раздачи.
         await ShareAsync(files, cancellationToken).ConfigureAwait(false);
 
-        return new PublishMediaResult(true, null, signed, attachments);
+        watch.Stop();
+
+        return new PublishMediaResult(true, null, signed, attachments)
+        {
+            VideoProfile = videoProfile,
+            VideoElapsedMs = videoElapsedMs,
+            ElapsedMs = watch.ElapsedMilliseconds,
+        };
     }
 
     /// <summary>
@@ -340,4 +356,16 @@ public sealed record PublishMediaResult(
     bool Published,
     string? Error,
     SignedEvent? Event = null,
-    IReadOnlyList<MediaAttachment>? Attachments = null);
+    IReadOnlyList<MediaAttachment>? Attachments = null)
+{
+    /// <summary>Профиль публикации ролика: 1080p, 720p или 480p (§10.1, AC-22).</summary>
+    public string? VideoProfile { get; init; }
+
+    /// <summary>Время конвертации ролика, мс (§10.1, AC-22).</summary>
+    public long VideoElapsedMs { get; init; }
+
+    /// <summary>
+    /// Время публикации целиком, мс: конвертация, раздача и подпись (§10.1).
+    /// </summary>
+    public long ElapsedMs { get; init; }
+}

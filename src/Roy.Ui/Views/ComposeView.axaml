@@ -5,7 +5,7 @@
              x:Class="Roy.Ui.Views.ComposeView">
 
     <Grid>
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" MaxWidth="720" HorizontalAlignment="Stretch">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" MaxWidth="720" HorizontalAlignment="Stretch">
 
             <TextBlock Grid.Row="0" Text="{StaticResource ComposeTitle}" Classes="h1" Margin="0,0,0,14" />
 
@@ -56,7 +56,11 @@
                 <Button Content="{StaticResource Cancel}" Command="{Binding CancelCommand}" MinHeight="40" />
             </StackPanel>
 
-            <ItemsControl Grid.Row="6" ItemsSource="{Binding Attachments}" Margin="0,12,0,0">
+            <!-- Итог публикации: профиль ролика и затраченное время (§10.1, AC-22). -->
+            <TextBlock Grid.Row="6" Text="{Binding StatusMessage}" IsVisible="{Binding StatusMessage, Converter={x:Static ObjectConverters.IsNotNull}}"
+                       Classes="muted" FontSize="12" Margin="2,12,0,0" TextWrapping="Wrap" />
+
+            <ItemsControl Grid.Row="7" ItemsSource="{Binding Attachments}" Margin="0,12,0,0">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border Classes="card" Margin="0,0,0,8">

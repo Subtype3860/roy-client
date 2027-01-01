@@ -28,6 +28,22 @@ internal sealed class Program
             }
         }
 
+        // Стенд замера бюджетов §10.1 (AC-22): конвертация, публикация фото,
+        // запуск плеера и раздача в локальной сети. Запускается без окна.
+        var benchOptions = BenchOptions.TryParse(args);
+        if (benchOptions is not null)
+        {
+            try
+            {
+                return MediaBenchHost.RunAsync(benchOptions).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Замер бюджетов не выполнен: " + ex.Message);
+                return 2;
+            }
+        }
+
         // Адреса STUN/TURN для звонка (CA-05): без них соединение идёт напрямую.
         var ice = IceOptions.Parse(args, out var rejectedIce);
         foreach (var bad in rejectedIce)

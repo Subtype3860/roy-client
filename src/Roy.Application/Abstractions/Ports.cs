@@ -189,7 +189,28 @@ public sealed record VideoConversionResult(
     int Width,
     int Height,
     long DurationMs,
-    bool HasAudio);
+    bool HasAudio)
+{
+    /// <summary>
+    /// Время конвертации, мс: показывается пользователю и попадает в отчёт
+    /// о бюджете (§10.1, AC-22).
+    /// </summary>
+    public long ElapsedMs { get; init; }
+
+    /// <summary>Выбранный профиль публикации: 1080p, 720p или 480p (AC-22).</summary>
+    public string Profile { get; init; } = "1080p";
+
+    /// <summary>
+    /// Измеренная стоимость декодирования исходника на кадр, мс. От профиля
+    /// результата не зависит (§10.1, AC-22).
+    /// </summary>
+    public double DecodeMsPerFrame { get; init; }
+
+    /// <summary>
+    /// Измеренная стоимость кодирования одного мегапикселя кадра, мс (§10.1, AC-22).
+    /// </summary>
+    public double EncodeMsPerMegapixel { get; init; }
+}
 
 /// <summary>
 /// Конвейер конвертации видео (§5.7, MD-02, MD-15): исходник всегда

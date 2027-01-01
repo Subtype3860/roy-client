@@ -27,6 +27,12 @@ public sealed partial class ComposeViewModel : ViewModelBase
     private string? _errorMessage;
 
     /// <summary>
+    /// Итог публикации: профиль ролика и затраченное время (§10.1, AC-22).
+    /// </summary>
+    [ObservableProperty]
+    private string? _statusMessage;
+
+    /// <summary>
     /// Разрешены ли комментарии к новости (CM-03): автор может закрыть их,
     /// признак подписывается вместе с текстом новости.
     /// </summary>
@@ -236,6 +242,7 @@ public sealed partial class ComposeViewModel : ViewModelBase
     private async Task PublishAsync()
     {
         ErrorMessage = null;
+        StatusMessage = null;
         try
         {
             var sources = new List<MediaSource>();
@@ -267,6 +274,8 @@ public sealed partial class ComposeViewModel : ViewModelBase
                     ErrorMessage = result.Error;
                     return;
                 }
+
+                StatusMessage = DescribeResult(result);
             }
             else
             {
@@ -290,6 +299,21 @@ public sealed partial class ComposeViewModel : ViewModelBase
 
     [RelayCommand]
     private void Cancel() => _onCancel?.Invoke();
+
+    /// <summary>
+    /// Итог публикации словами: «Ролик сконвертирован в 720p за 1 мин 12 с» (§10.1, AC-22).
+    /// </summary>
+    private static string DescribeResult(PublishMediaResult result)
+    {
+        if (!string.IsNullOrEmpty(result.VideoProfile))
+        {
+            return $"Ролик сконвертирован в {result.VideoProfile} за "
+                + $"{VideoBudget.DescribeElapsed(result.VideoElapsedMs)}; "
+                + $"пост опубликован за {VideoBudget.DescribeElapsed(result.ElapsedMs)}.";
+        }
+
+        return $"Пост опубликован за {VideoBudget.DescribeElapsed(result.ElapsedMs)}.";
+    }
 
     private void ApplyEdit(AttachmentItem item)
     {
