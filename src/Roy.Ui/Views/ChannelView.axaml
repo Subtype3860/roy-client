@@ -44,14 +44,16 @@
                         <ItemsControl ItemsSource="{Binding Authors}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,3">
                                         <StackPanel Grid.Column="0" Spacing="2">
                                             <TextBlock Text="{Binding ShortKey}" FontSize="13" />
-                                            <TextBlock Text="{Binding RoleLabel}" Classes="muted" FontSize="12" />
                                         </StackPanel>
                                         <Border Grid.Column="1" Classes="chip" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding RoleLabel}" FontSize="11" />
                                         </Border>
+                                        <Button Grid.Column="2" Content="Написать" VerticalAlignment="Center"
+                                                Command="{Binding $parent[ItemsControl].DataContext.WriteToAuthorCommand}"
+                                                CommandParameter="{Binding}" />
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>

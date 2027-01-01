@@ -110,8 +110,21 @@ internal static class CompositionRoot
             unsubscribe,
             blocks,
             mediaPolicy,
-            () => shell?.BackToFeed());
+            onWrite: author => shell?.OpenChatAsync(author) ?? Task.CompletedTask,
+            onClose: () => shell?.BackToFeed());
         var blockedView = new BlockedViewModel(store, blocks, mediaPolicy, () => shell?.BackToFeed());
+
+        // Личные сообщения (§5.9, DM-01…DM-08): конверт шифруется X25519 для получателя
+        // и подписывается Ed25519. Собственная криптография не используется.
+        var directCrypto = new SodiumDirectMessageCrypto();
+        var directMessaging = new DirectMessaging(store, vault, signer, directCrypto, transport, clock);
+        var directHub = new DirectMessageHub(directMessaging, transport);
+        var chatView = new ChatViewModel(
+            directMessaging,
+            transport,
+            directHub,
+            vault,
+            () => shell?.BackToFeed());
 
         // Модули захвата и вывода: платформенные адаптеры с запасными источниками (§4.2, §4.3).
         var camera = CreateCamera();
@@ -161,10 +174,12 @@ internal static class CompositionRoot
             storageView,
             channelView,
             blockedView,
+            chatView,
             calls,
             sync,
             network,
-            new DesktopChannelListSource(store));
+            new DesktopChannelListSource(store),
+            directMessaging);
         return shell;
     }
 

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using LiteDB;
 using Roy.Application.Abstractions;
 using Roy.Core.Channels;
+using Roy.Core.Messages;
 using Roy.Core.Protocol;
 
 namespace Roy.Infrastructure.Storage;
@@ -57,6 +58,9 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
 
     /// <summary>Журнал звонков (CA-09).</summary>
     private ILiteCollection<CallHistoryDoc> CallHistory => _database.GetCollection<CallHistoryDoc>("callHistory");
+
+    /// <summary>Локальная история личных сообщений (§5.9, DM-03).</summary>
+    private ILiteCollection<DirectMessageDoc> DirectMessages => _database.GetCollection<DirectMessageDoc>("directMessages");
 
     public Task SaveIdentityAsync(IdentityMetadata metadata, CancellationToken cancellationToken = default)
     {
@@ -472,6 +476,66 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
                 .Select(x => new InviteActivation(x.Nonce, x.ChannelId, x.Device, x.ActivatedAt))
                 .ToArray());
 
+    /// <summary>Сохраняет запись личного сообщения в локальную историю (DM-03).</summary>
+    public Task SaveDirectMessageAsync(DirectMessageRecord record, CancellationToken cancellationToken = default)
+    {
+        DirectMessages.Upsert(new DirectMessageDoc
+        {
+            Id = record.Id,
+            PeerEd25519Key = record.PeerEd25519Key,
+            PeerX25519Key = record.PeerX25519Key,
+            ChannelId = record.ChannelId,
+            Outgoing = record.Outgoing,
+            Text = record.Text,
+            Status = record.Status.ToString(),
+            CreatedAt = record.CreatedAt,
+            DeliveredAt = record.DeliveredAt,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// История личных сообщений: по собеседнику либо вся, если ключ пустой (очередь отправки).
+    /// </summary>
+    public Task<IReadOnlyList<DirectMessageRecord>> LoadDirectMessagesAsync(
+        string peerEd25519Key,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<DirectMessageRecord>>(
+            DirectMessages.FindAll()
+                .Where(x => string.IsNullOrEmpty(peerEd25519Key)
+                            || string.Equals(x.PeerEd25519Key, peerEd25519Key, StringComparison.Ordinal))
+                .OrderBy(x => x.CreatedAt)
+                .Select(x => new DirectMessageRecord(
+                    x.Id,
+                    x.PeerEd25519Key,
+                    x.PeerX25519Key,
+                    x.ChannelId,
+                    x.Outgoing,
+                    x.Text,
+                    Enum.TryParse<DirectMessageStatus>(x.Status, out var status) ? status : DirectMessageStatus.Sent,
+                    x.CreatedAt,
+                    x.DeliveredAt))
+                .ToArray());
+
+    /// <summary>Обновляет статус личного сообщения: «отправлено», «доставлено», «ошибка» (DM-03).</summary>
+    public Task UpdateDirectMessageStatusAsync(
+        string id,
+        DirectMessageStatus status,
+        DateTimeOffset? deliveredAt,
+        CancellationToken cancellationToken = default)
+    {
+        var doc = DirectMessages.FindById(id);
+        if (doc is not null)
+        {
+            doc.Status = status.ToString();
+            doc.DeliveredAt = deliveredAt ?? doc.DeliveredAt;
+            DirectMessages.Update(doc);
+        }
+
+        return Task.CompletedTask;
+    }
+
     /// <summary>Сохраняет пира в каталоге звонков.</summary>
     public Task SavePeerAsync(CallPeerInfo peer, CancellationToken cancellationToken = default)
     {
@@ -710,5 +774,27 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
         public string Device { get; set; } = string.Empty;
 
         public DateTimeOffset ActivatedAt { get; set; }
+    }
+
+    /// <summary>Запись локальной истории личных сообщений (§5.9, DM-03).</summary>
+    private sealed class DirectMessageDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string PeerEd25519Key { get; set; } = string.Empty;
+
+        public string PeerX25519Key { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public bool Outgoing { get; set; }
+
+        public string Text { get; set; } = string.Empty;
+
+        public string Status { get; set; } = string.Empty;
+
+        public DateTimeOffset CreatedAt { get; set; }
+
+        public DateTimeOffset? DeliveredAt { get; set; }
     }
 }

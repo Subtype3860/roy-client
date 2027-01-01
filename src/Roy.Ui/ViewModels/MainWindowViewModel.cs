@@ -13,6 +13,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly NetworkBootstrap _network;
     private readonly IChannelListSource _channels;
     private readonly ICallService _calls;
+    private readonly DirectMessaging _direct;
+
+    /// <summary>Собственный отпечаток: им отличают себя от собеседников.</summary>
+    private string _ownFingerprint = string.Empty;
 
     [ObservableProperty]
     private ViewModelBase _currentView;
@@ -48,16 +52,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         StorageViewModel storage,
         ChannelViewModel channel,
         BlockedViewModel blocked,
+        ChatViewModel chat,
         ICallService calls,
         SyncChannelEvents sync,
         NetworkBootstrap network,
-        IChannelListSource channelList)
+        IChannelListSource channelList,
+        DirectMessaging direct)
     {
         _bootstrap = bootstrap;
         _sync = sync;
         _network = network;
         _channels = channelList;
         _calls = calls;
+        _direct = direct;
 
         Feed = feed;
         Compose = compose;
@@ -70,6 +77,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Storage = storage;
         Channel = channel;
         Blocked = blocked;
+        Chat = chat;
         CurrentView = feed;
     }
 
@@ -100,6 +108,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>Экран «Заблокированные»: скрытые каналы и разблокировка (экран 10).</summary>
     public BlockedViewModel Blocked { get; }
 
+    /// <summary>Экран «Личное сообщение»: переписка с автором канала (экран 07, DM-01).</summary>
+    public ChatViewModel Chat { get; }
+
     /// <summary>Подпись кнопки синхронизации: в компактной раскладке — коротко (§9.6).</summary>
     public string SyncButtonLabel => ShowNavigation ? "Синхронизация" : "⟳";
 
@@ -114,6 +125,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var result = await _bootstrap.RunAsync().ConfigureAwait(true);
 
         Feed.MyChannelId = result.Identity.ChannelId;
+        _ownFingerprint = result.Identity.Fingerprint;
 
         // Сеть libp2p: узел, подписки на топики, публикация манифеста (AU-08, §8.2).
         var network = await _network.RunAsync().ConfigureAwait(true);
@@ -168,6 +180,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (string.Equals(StartupOptions.Screen, "channel", StringComparison.OrdinalIgnoreCase))
         {
             await OpenChannelAsync(Feed.MyChannelId).ConfigureAwait(true);
+        }
+        else if (string.Equals(StartupOptions.Screen, "chat", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenChatDemoAsync().ConfigureAwait(true);
         }
         else if (string.Equals(StartupOptions.Screen, "compose", StringComparison.OrdinalIgnoreCase))
         {
@@ -318,6 +334,49 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         StatusText = "Канал: описание, авторы и последние новости.";
     }
 
+    /// <summary>
+    /// Демонстрация личного диалога (--screen=chat): берётся первый собеседник
+    /// из подписанных каналов. Если собеседников нет, открывается пустой диалог.
+    /// </summary>
+    private async Task OpenChatDemoAsync()
+    {
+        foreach (var channel in ChannelList)
+        {
+            await Channel.OpenAsync(channel.ChannelId).ConfigureAwait(true);
+
+            var author = Channel.Authors.FirstOrDefault(a =>
+                !string.Equals(a.Ed25519PublicKey, _ownFingerprint, StringComparison.Ordinal));
+
+            if (author is not null)
+            {
+                await OpenChatAsync(author).ConfigureAwait(true);
+                return;
+            }
+        }
+
+        CurrentView = Chat;
+        StatusText = "Личные сообщения: откройте канал и нажмите «Написать» у автора.";
+    }
+
+    /// <summary>
+    /// Личный диалог с автором канала (DM-01, экран 07): конверт шифруется для
+    /// получателя, отправитель известен по манифесту канала.
+    /// </summary>
+    public async Task OpenChatAsync(ChannelAuthorItem author)
+    {
+        await Chat
+            .OpenAsync(
+                author.Ed25519PublicKey,
+                author.X25519PublicKey,
+                author.ChannelId,
+                author.DisplayName,
+                author.ChannelName)
+            .ConfigureAwait(true);
+
+        CurrentView = Chat;
+        StatusText = "Личное сообщение: содержимое зашифровано, транспорт видит только метаданные.";
+    }
+
     /// <summary>Экран «Заблокированные» (экран 10).</summary>
     [RelayCommand]
     private async Task OpenBlockedAsync()
@@ -364,10 +423,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         await Feed.RefreshAsync().ConfigureAwait(true);
         await RefreshChannelListAsync().ConfigureAwait(true);
 
+        // Очередь личных сообщений: всё, что осталось без сети, уходит повторно (DM-04).
+        var flushed = await _direct.FlushAsync().ConfigureAwait(true);
+
         StatusText = report.Unavailable
             ? "Нет связи с сетью: события сохраняются локально."
             : $"Синхронизация: принято {report.Accepted}, скрыто {report.AcceptedNotDisplayed}, "
               + $"конфликтов {report.Conflicts}, отклонено {report.Rejected}";
+
+        if (flushed > 0)
+        {
+            StatusText += $"; личных сообщений отправлено {flushed}";
+        }
     }
 
     private async Task RefreshChannelListAsync()

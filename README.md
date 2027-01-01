@@ -76,6 +76,8 @@
 | §6.11, SP-01, CO-07, CM-06 проверка орфографии офлайн | `Roy.Core/Spelling/SpellTokenizer.cs`, `Roy.Infrastructure/Spelling/HunspellSpellChecker.cs` (Hunspell ru_RU), `Roy.Ui/Controls/SpellTextEditor.cs` — подчёркивание опечаток, подсказки и «Заменить» |
 | §5.7, MD-04…MD-06 квота хранилища и вытеснение | `Roy.Core/Media/MediaQuota.cs`, `Roy.Application/UseCases/MediaPolicyEngine.cs`, `Roy.Infrastructure/Storage/FileMediaCache.cs` |
 | §9.4, ST-01 экран «Хранилище» | `Roy.Ui/ViewModels/StorageViewModel.cs`, `Roy.Ui/Views/StorageView.axaml` (экран 05) |
+| §5.9, DM-01…DM-08 личные сообщения E2EE | `Roy.Core/Messages/DirectMessage.cs`, `Roy.Application/UseCases/DirectMessaging.cs`, `Roy.Infrastructure/Crypto/SodiumDirectMessageCrypto.cs` — конверт X25519 + XChaCha20-Poly1305, подпись Ed25519, локальная очередь и статусы |
+| §9.4, DM-01, DM-05 экран «Личное сообщение» | `Roy.Ui/ViewModels/ChatViewModel.cs`, `Roy.Ui/Views/ChatView.axaml` (экран 07), `Roy.Ui/ViewModels/DirectMessageHub.cs` |
 | §5.7 фото → статичный WebP, без метаданных | `Roy.Infrastructure/Media/SkiaMediaPipeline.cs`, `Roy.Core/Media/MediaLimits.cs` |
 | §5.8 структурная валидация WebP/WebM | `Roy.Core/Media/MediaValidator.cs` (собственный разбор RIFF и EBML) |
 | §4.4, AC-03 проверка целостности: куски и корневой хеш | `Roy.Core/Media/MediaPieceHasher.cs`, `TorrentMetainfoBuilder.cs` (BEP 52) |
@@ -416,6 +418,10 @@ dotnet run --project src/Roy.Desktop
 | `--screen=media` | редактор новости с открытым медиаредактором |
 | `--screen=mediapoc` | «Медиа-конвейер»: конвертация, валидация и описание раздачи |
 | `--screen=call` | «Звонок»: локальная проверка WebRTC-стека — захват, VP9 + Opus, DTLS-SRTP, запись WebM |
+| `--screen=storage` | «Хранилище»: лимит кэша, занятое место, переключатели передач |
+| `--screen=channel` | «Канал»: описание, авторы, последние новости, лист блокировки |
+| `--screen=chat` | «Личное сообщение»: переписка с автором канала |
+| `--screen=blocked` | «Заблокированные»: скрытые каналы и авторы |
 
 ```powershell
 dotnet run --project src/Roy.Desktop -- --screen=identity

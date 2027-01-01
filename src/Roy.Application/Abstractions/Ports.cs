@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Roy.Core.Channels;
 using Roy.Core.Identity;
 using Roy.Core.Media;
+using Roy.Core.Messages;
 using Roy.Core.Protocol;
 using Roy.Core.Spelling;
 
@@ -107,6 +108,15 @@ public interface ILocalStore
 
     /// <summary>Наблюдённые активации приглашений — признак одноразовости (AU-03).</summary>
     Task SaveInviteActivationAsync(InviteActivation activation, CancellationToken cancellationToken = default);
+
+    /// <summary>Запись локальной истории личных сообщений (§5.9, DM-03).</summary>
+    Task SaveDirectMessageAsync(DirectMessageRecord record, CancellationToken cancellationToken = default);
+
+    /// <summary>История личных сообщений с собеседником, по времени отправки.</summary>
+    Task<IReadOnlyList<DirectMessageRecord>> LoadDirectMessagesAsync(string peerEd25519Key, CancellationToken cancellationToken = default);
+
+    /// <summary>Обновление статуса личного сообщения: «отправлено», «доставлено», «ошибка».</summary>
+    Task UpdateDirectMessageStatusAsync(string id, DirectMessageStatus status, DateTimeOffset? deliveredAt, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<InviteActivation>> LoadInviteActivationsAsync(string channelId, CancellationToken cancellationToken = default);
 }
@@ -251,6 +261,36 @@ public static class SyncMessageKinds
 
     /// <summary>Сигналинг звонка 1:1: offer, answer и ICE-кандидаты (§5.10).</summary>
     public const string Call = "call";
+
+    /// <summary>Зашифрованный конверт личного сообщения (§5.9, DM-02).</summary>
+    public const string Direct = "dm";
+
+    /// <summary>Подтверждение доставки личного сообщения (DM-03).</summary>
+    public const string DirectAck = "dm.ack";
+}
+
+/// <summary>Зашифрованное содержимое конверта: эфемерный ключ, nonce и шифротекст.</summary>
+public sealed record DirectMessageSealed(byte[] EphemeralPublicKey, byte[] Nonce, byte[] Ciphertext);
+
+/// <summary>
+/// Шифрование личных сообщений (DM-02): эфемерный X25519 отправителя и статический
+/// X25519 получателя, AEAD XChaCha20-Poly1305. Собственная криптография не используется.
+/// </summary>
+public interface IDirectMessageCrypto
+{
+    /// <summary>Шифрует текст для получателя.</summary>
+    DirectMessageSealed Seal(
+        ReadOnlySpan<byte> plaintext,
+        byte[] recipientX25519PublicKey,
+        ReadOnlySpan<byte> associatedData);
+
+    /// <summary>Расшифровывает конверт статическим ключом получателя.</summary>
+    byte[] Open(
+        ReadOnlySpan<byte> ciphertext,
+        byte[] ephemeralPublicKey,
+        byte[] nonce,
+        byte[] recipientX25519SecretKey,
+        ReadOnlySpan<byte> associatedData);
 }
 
 /// <summary>
@@ -283,6 +323,12 @@ public interface INetworkSyncTransport : ISyncTransport
 
     /// <summary>Отписывается от топиков канала.</summary>
     void UnsubscribeChannel(string channelId);
+
+    /// <summary>Подписывается на отдельный топик: личный диалог (§5.9).</summary>
+    void SubscribeTopic(string topicId);
+
+    /// <summary>Отписывается от отдельного топика.</summary>
+    void UnsubscribeTopic(string topicId);
 
     /// <summary>Публикует сообщение в топик канала.</summary>
     Task PublishMessageAsync(SyncMessage message, CancellationToken cancellationToken = default);

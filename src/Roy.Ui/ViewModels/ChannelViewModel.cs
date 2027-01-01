@@ -21,6 +21,7 @@ public sealed partial class ChannelViewModel : ViewModelBase
     private readonly UnsubscribeChannel _unsubscribe;
     private readonly BlockChannel _blocks;
     private readonly MediaPolicyEngine _policy;
+    private readonly Func<ChannelAuthorItem, Task>? _onWrite;
     private readonly Action? _onClose;
 
     public ChannelViewModel(
@@ -30,6 +31,7 @@ public sealed partial class ChannelViewModel : ViewModelBase
         UnsubscribeChannel unsubscribe,
         BlockChannel blocks,
         MediaPolicyEngine policy,
+        Func<ChannelAuthorItem, Task>? onWrite = null,
         Action? onClose = null)
     {
         _store = store;
@@ -38,6 +40,7 @@ public sealed partial class ChannelViewModel : ViewModelBase
         _unsubscribe = unsubscribe;
         _blocks = blocks;
         _policy = policy;
+        _onWrite = onWrite;
         _onClose = onClose;
     }
 
@@ -110,9 +113,28 @@ public sealed partial class ChannelViewModel : ViewModelBase
 
         if (manifest is not null)
         {
+            var listed = new HashSet<string>(StringComparer.Ordinal);
+
             foreach (var author in manifest.Authors)
             {
-                Authors.Add(new ChannelAuthorItem(author.Ed25519PublicKey, author.Role));
+                listed.Add(author.Ed25519PublicKey);
+                Authors.Add(new ChannelAuthorItem(
+                    author.Ed25519PublicKey,
+                    author.X25519PublicKey,
+                    author.Role,
+                    channelId,
+                    Name));
+            }
+
+            // Владелец доступен для переписки, даже если не указан в списке авторов.
+            if (listed.Add(manifest.Owner.Ed25519PublicKey))
+            {
+                Authors.Add(new ChannelAuthorItem(
+                    manifest.Owner.Ed25519PublicKey,
+                    manifest.Owner.X25519PublicKey,
+                    ManifestRoles.Owner,
+                    channelId,
+                    Name));
             }
         }
 
@@ -153,6 +175,18 @@ public sealed partial class ChannelViewModel : ViewModelBase
         }
 
         await OpenAsync(ChannelId).ConfigureAwait(true);
+    }
+
+    /// <summary>Личный диалог с автором канала (DM-01, экран 07).</summary>
+    [RelayCommand]
+    private async Task WriteToAuthorAsync(ChannelAuthorItem author)
+    {
+        if (_onWrite is null)
+        {
+            return;
+        }
+
+        await _onWrite(author).ConfigureAwait(true);
     }
 
     /// <summary>Открыть лист блокировки (экран 09).</summary>
@@ -216,17 +250,39 @@ public sealed partial class ChannelViewModel : ViewModelBase
 /// <summary>Автор канала на экране «Канал»: ключ и роль.</summary>
 public sealed class ChannelAuthorItem
 {
-    public ChannelAuthorItem(string key, string role)
+    public ChannelAuthorItem(
+        string ed25519Key,
+        string x25519Key,
+        string role,
+        string channelId,
+        string channelName)
     {
-        Key = key;
+        Ed25519PublicKey = ed25519Key;
+        X25519PublicKey = x25519Key;
         Role = role;
+        ChannelId = channelId;
+        ChannelName = channelName;
     }
 
-    public string Key { get; }
+    public string Ed25519PublicKey { get; }
+
+    /// <summary>Ключ X25519 автора: нужен, чтобы зашифровать конверт (DM-02).</summary>
+    public string X25519PublicKey { get; }
 
     public string Role { get; }
 
-    public string ShortKey => Key.Length <= 18 ? Key : Key[..18] + "…";
+    /// <summary>Канал, в котором состоит автор.</summary>
+    public string ChannelId { get; }
+
+    /// <summary>Название канала: показывается в шапке диалога.</summary>
+    public string ChannelName { get; }
+
+    public string ShortKey => Ed25519PublicKey.Length <= 18
+        ? Ed25519PublicKey
+        : Ed25519PublicKey[..18] + "…";
+
+    /// <summary>Подпись собеседника в шапке диалога.</summary>
+    public string DisplayName => "Автор " + ShortKey;
 
     public string RoleLabel => Role switch
     {

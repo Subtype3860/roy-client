@@ -1,0 +1,82 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Roy.Ui.Controls"
+             x:Class="Roy.Ui.Views.ChatView">
+
+    <Grid RowDefinitions="Auto,Auto,*">
+
+        <Border Grid.Row="0" Background="{StaticResource CardBrush}" CornerRadius="12" Padding="16" Margin="0,0,0,12">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="9" Background="{Binding AccentColor}" />
+
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding PeerTitle}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding PeerSubtitle}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Button Grid.Column="2" Content="☎" MinWidth="40" MinHeight="40"
+                        IsEnabled="{Binding HasPeer}" ToolTip.Tip="Аудиозвонок" />
+                <Button Grid.Column="3" Content="▶" MinWidth="40" MinHeight="40"
+                        IsEnabled="{Binding HasPeer}" ToolTip.Tip="Видеозвонок" />
+            </Grid>
+        </Border>
+
+        <StackPanel Grid.Row="1" Spacing="6" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="40" />
+                <Border Classes="chip" VerticalAlignment="Center">
+                    <TextBlock Text="сквозное шифрование" FontSize="11" />
+                </Border>
+            </StackPanel>
+            <TextBlock Text="Адресат, время и объём сообщения видны транспорту; содержимое зашифровано."
+                       Classes="muted" FontSize="12" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Grid Grid.Row="2" RowDefinitions="*,Auto">
+
+            <ScrollViewer Grid.Row="0" Margin="0,0,0,12">
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding Messages}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" Margin="0,0,0,8"
+                                        HorizontalAlignment="Stretch">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="{Binding Text}" FontSize="14" TextWrapping="Wrap" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock Text="{Binding TimeLabel}" Classes="muted" FontSize="11" />
+                                            <TextBlock Text="{Binding StatusLabel}" Classes="muted" FontSize="11" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="Сообщений пока нет" Classes="muted" FontSize="12"
+                               IsVisible="{Binding !Messages.Count}" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <StackPanel Grid.Row="1" Spacing="6">
+                <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="10" Height="80">
+                    <controls:SpellTextEditor Text="{Binding Input, Mode=TwoWay}"
+                                              Placeholder="Ваше сообщение"
+                                              EditorFontSize="14" />
+                </Border>
+
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="Отправить" Command="{Binding SendCommand}" Classes="primary" MinHeight="40" />
+                    <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="40" />
+                    <TextBlock Text="{Binding StatusMessage}" Classes="muted" FontSize="12"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"
+                               FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </StackPanel>
+            </StackPanel>
+
+        </Grid>
+
+    </Grid>
+</UserControl>

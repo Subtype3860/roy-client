@@ -172,6 +172,43 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
         }
     }
 
+    /// <summary>
+    /// Подписка на отдельный топик: личный диалог (§5.9). Топик известен обеим сторонам,
+    /// поэтому конверты приходят без адресации конкретному пиру.
+    /// </summary>
+    public void SubscribeTopic(string topicId)
+    {
+        if (string.IsNullOrWhiteSpace(topicId))
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_topics.ContainsKey(topicId))
+            {
+                return;
+            }
+
+            var topic = _router.GetTopic(topicId);
+            topic.OnMessage += OnMessage;
+            _topics[topicId] = topic;
+        }
+    }
+
+    /// <summary>Отписка от отдельного топика.</summary>
+    public void UnsubscribeTopic(string topicId)
+    {
+        lock (_gate)
+        {
+            if (_topics.TryRemove(topicId, out var topic))
+            {
+                topic.OnMessage -= OnMessage;
+                topic.Unsubscribe();
+            }
+        }
+    }
+
     /// <summary>Каналы, на которые узел подписан.</summary>
     public IReadOnlyList<string> SubscribedChannels
     {
