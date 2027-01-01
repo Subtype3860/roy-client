@@ -54,7 +54,7 @@ internal static class CompositionRoot
         var unsubscribe = new UnsubscribeChannel(store);
         var publishComment = new PublishComment(store, vault, signer, clock);
         var readComments = new ReadComments(store);
-        var sync = new SyncChannelEvents(store, transport, signer, clock, transport);
+        var sync = new SyncChannelEvents(store, transport, signer, clock, transport, new JournalSegments(store, signer));
         var publishManifest = new PublishManifest(store, vault, signer, clock, transport);
         var network = new NetworkBootstrap(transport, store, publishManifest, sync);
         var manageAuthors = new ManageAuthors(store, vault, signer, clock, transport, blocks);

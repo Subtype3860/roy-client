@@ -62,6 +62,9 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
     /// <summary>Локальная история личных сообщений (§5.9, DM-03).</summary>
     private ILiteCollection<DirectMessageDoc> DirectMessages => _database.GetCollection<DirectMessageDoc>("directMessages");
 
+    /// <summary>Сегменты журнала: пакеты событий по идентификатору содержимого (§5.11).</summary>
+    private ILiteCollection<SegmentDoc> Segments => _database.GetCollection<SegmentDoc>("segments");
+
     public Task SaveIdentityAsync(IdentityMetadata metadata, CancellationToken cancellationToken = default)
     {
         Identities.Upsert(new IdentityDoc
@@ -174,6 +177,24 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
         return Task.FromResult<byte[]?>(doc.Signature);
     }
 
+    /// <summary>Сохраняет сегмент журнала: сегменты неизменяемы (§5.11).</summary>
+    public Task SaveSegmentAsync(string channelId, string hash, byte[] content, CancellationToken cancellationToken = default)
+    {
+        Segments.Upsert(new SegmentDoc
+        {
+            Id = hash,
+            ChannelId = channelId,
+            Content = content,
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Забирает сохранённый сегмент журнала.</summary>
+    public Task<byte[]?> LoadSegmentAsync(string hash, CancellationToken cancellationToken = default)
+        => Task.FromResult<byte[]?>(Segments.FindById(hash)?.Content);
+
     public Task SaveEventAsync(SignedEvent evt, DateTimeOffset receivedAt, CancellationToken cancellationToken = default)
     {
         var payload = evt.Payload;
@@ -239,6 +260,44 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
         }
 
         return Task.FromResult<IReadOnlyList<StoredEvent>>(result);
+    }
+
+    /// <summary>
+    /// Головы канала: события, на которые не ссылается ни одно другое событие канала (§5.11).
+    /// Архивные события головами не считаются: они не показываются в ленте.
+    /// </summary>
+    public Task<IReadOnlyList<string>> LoadChannelHeadsAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        var parents = new HashSet<string>(StringComparer.Ordinal);
+        var ids = new List<string>();
+
+        foreach (var doc in Events.FindAll()
+            .Where(x => string.Equals(x.ChannelId, channelId, StringComparison.Ordinal)))
+        {
+            if (doc.Archived)
+            {
+                continue;
+            }
+
+            ids.Add(doc.Id);
+
+            var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
+            if (payload?["parents"] is not JsonArray array)
+            {
+                continue;
+            }
+
+            foreach (var node in array)
+            {
+                var parent = node?.GetValue<string>();
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    parents.Add(parent);
+                }
+            }
+        }
+
+        return Task.FromResult<IReadOnlyList<string>>(ids.Where(id => !parents.Contains(id)).ToArray());
     }
 
     public Task<IReadOnlyList<string>> LoadSubscribedChannelsAsync(CancellationToken cancellationToken = default)
@@ -741,6 +800,18 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
         public string Multiaddress { get; set; } = string.Empty;
 
         public DateTimeOffset UpdatedAt { get; set; }
+    }
+
+    /// <summary>Сегмент журнала: содержимое по идентификатору (§5.11).</summary>
+    private sealed class SegmentDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public byte[] Content { get; set; } = [];
+
+        public DateTimeOffset CreatedAt { get; set; }
     }
 
     /// <summary>Запись журнала звонков (CA-09).</summary>

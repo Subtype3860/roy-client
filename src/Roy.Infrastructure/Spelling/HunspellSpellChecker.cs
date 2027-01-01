@@ -72,17 +72,28 @@ public sealed class HunspellSpellChecker : ISpellChecker
         }
 
         var issues = new List<SpellIssue>();
-        foreach (var word in SpellTokenizer.Extract(text))
+
+        // Словарь Hunspell небезопасен для параллельной работы: проверка идёт
+        // под замком, иначе движок падает при одновременных проверках.
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (list.Check(word.Word))
+            foreach (var word in SpellTokenizer.Extract(text))
             {
-                continue;
-            }
+                cancellationToken.ThrowIfCancellationRequested();
 
-            var suggestions = list.Suggest(word.Word).Take(MaxSuggestions).ToList();
-            issues.Add(new SpellIssue(word.Word, word.Start, word.Length, suggestions));
+                if (list.Check(word.Word))
+                {
+                    continue;
+                }
+
+                var suggestions = list.Suggest(word.Word).Take(MaxSuggestions).ToList();
+                issues.Add(new SpellIssue(word.Word, word.Start, word.Length, suggestions));
+            }
+        }
+        finally
+        {
+            _gate.Release();
         }
 
         return issues;
@@ -98,6 +109,15 @@ public sealed class HunspellSpellChecker : ISpellChecker
             return [];
         }
 
-        return list.Suggest(word).Take(MaxSuggestions).ToList();
+        // Подсказки тоже читают словарь: без замка параллельный вызов ломает движок.
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return list.Suggest(word).Take(MaxSuggestions).ToList();
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 }

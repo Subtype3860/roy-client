@@ -235,7 +235,7 @@ Roy.Platform.Desktop (камера, микрофон, динамик) → зап
 | IdentityVault | `SodiumIdentityVault` | готов: генерация, шифрование, экспорт |
 | ChannelService | `Roy.Core/Channels` | готовы правила, приём чужих событий, роли, блокировки и сборка DAG |
 | FeedAggregator / SubscriptionManager | `ReadFeed`, `LiteDbLocalStore` | готовы: подписка, фильтры, счётчики комментариев, сортировка ленты, скрытие заблокированного |
-| SyncService | `SyncChannelEvents`, `ISyncTransport`, `INetworkSyncTransport` | готов: libp2p gossipsub, сводки, запросы недостающих данных, приём манифестов |
+| SyncService | `SyncChannelEvents`, `ISyncTransport`, `INetworkSyncTransport` | готов: libp2p gossipsub, сводки, запросы недостающих данных, приём манифестов, сегменты журнала (канонический CBOR в торренте v2), указатели и головы канала в Kademlia DHT |
 | MediaPolicyEngine | `Roy.Core/Media/MediaValidator.cs`, `MediaLimits.cs` | PoC готов: структурная проверка WebP/WebM, кодеки, лимиты §5.7; политика автоскачивания и квоты — этап 2 |
 | TorrentService | `Roy.Core/Media/MediaPieceHasher.cs`, `TorrentMetainfoBuilder.cs` | PoC готов: листья дерева Меркла по 16 КиБ, корневой хеш, слой кусков, стандартное метаинфо v2 и infohash (BEP 52; профиль подтверждён эталоном MonoTorrent 3.0.2); раздача движком на двух узлах, LSD и проверка кусков — подтверждены; BitTorrent-рой в приложении — этап 2 |
 | MediaPipeline / MediaEditor / MediaValidator / WebMPlayer | `Roy.Infrastructure/Media/SkiaMediaPipeline.cs`, `Roy.Core/Media/MediaValidator.cs`, `Roy.Ui/ViewModels/MediaEditorViewModel.cs` | PoC: фото → WebP с превью и без метаданных (SkiaSharp), структурная валидация WebP/WebM; макет медиаредактора §9.7. Конвертация WebM, плеер и валидация потока — этапы 2 и 4 |

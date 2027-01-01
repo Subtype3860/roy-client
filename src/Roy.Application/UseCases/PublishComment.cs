@@ -73,7 +73,8 @@ public sealed class PublishComment
             Author = identity.Fingerprint,
             Epoch = manifest.Epoch,
             Lamport = await _store.NextLamportAsync(target, cancellationToken).ConfigureAwait(false),
-            Parents = [],
+            // Родители — головы канала и сама новость: комментарий отвечает на пост (§5.11).
+            Parents = await BuildParentsAsync(target, postId, cancellationToken).ConfigureAwait(false),
             CreatedAt = _clock.UtcNow,
             Body = new JsonObject
             {
@@ -91,5 +92,25 @@ public sealed class PublishComment
 
         await _store.SaveEventAsync(signed, _clock.MonotonicUtcNow, cancellationToken).ConfigureAwait(false);
         return signed;
+    }
+
+    /// <summary>
+    /// Родители комментария: головы канала и новость, на которую он отвечает.
+    /// Новость добавляется, только если она ещё не среди голов.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> BuildParentsAsync(
+        string channelId,
+        string postId,
+        CancellationToken cancellationToken)
+    {
+        var heads = await _store.LoadChannelHeadsAsync(channelId, cancellationToken).ConfigureAwait(false);
+
+        if (string.IsNullOrEmpty(postId) || heads.Contains(postId, StringComparer.Ordinal))
+        {
+            return heads;
+        }
+
+        var parents = new List<string>(heads) { postId };
+        return parents;
     }
 }

@@ -69,7 +69,8 @@ public sealed class PublishTextPost
             Author = identity.Fingerprint,
             Epoch = manifest.Epoch,
             Lamport = await _store.NextLamportAsync(target, cancellationToken).ConfigureAwait(false),
-            Parents = [],
+            // Родители — головы канала: журнал остаётся связным (§5.11).
+            Parents = await _store.LoadChannelHeadsAsync(target, cancellationToken).ConfigureAwait(false),
             CreatedAt = _clock.UtcNow,
             Body = new JsonObject
             {

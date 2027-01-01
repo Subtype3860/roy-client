@@ -43,6 +43,7 @@ public sealed class NetworkBootstrap : IDisposable
 
         var published = await _publishManifest.RetransmitAsync(cancellationToken).ConfigureAwait(false);
         await _sync.PublishSummariesAsync(cancellationToken).ConfigureAwait(false);
+        await _sync.PublishSegmentsAsync(cancellationToken).ConfigureAwait(false);
 
         return new NetworkStatus(_network.IsAvailable, _network.ListenAddress, _network.PeerId, published);
     }
@@ -73,6 +74,7 @@ public sealed class NetworkBootstrap : IDisposable
 
             await _publishManifest.RetransmitAsync().ConfigureAwait(false);
             await _sync.PublishSummariesAsync().ConfigureAwait(false);
+            await _sync.PublishSegmentsAsync().ConfigureAwait(false);
         }
         catch (Exception)
         {

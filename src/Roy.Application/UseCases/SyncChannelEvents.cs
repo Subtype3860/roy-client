@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using Roy.Application.Abstractions;
 using Roy.Core.Channels;
@@ -18,19 +19,31 @@ public sealed class SyncChannelEvents
     private readonly IEd25519Signer _signer;
     private readonly IClock _clock;
     private readonly INetworkSyncTransport? _network;
+    private readonly JournalSegments? _segments;
+
+    /// <summary>
+    /// Время последнего поиска указателей по каналу: поиск в DHT идёт не каждый
+    /// раз, иначе молчащий узел задерживает синхронизацию (§8.6).
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _dhtLookups = new(StringComparer.Ordinal);
+
+    /// <summary>Минимальный интервал между поисками указателей в DHT по одному каналу.</summary>
+    private static readonly TimeSpan DhtLookupInterval = TimeSpan.FromSeconds(15);
 
     public SyncChannelEvents(
         ILocalStore store,
         ISyncTransport transport,
         IEd25519Signer signer,
         IClock clock,
-        INetworkSyncTransport? network = null)
+        INetworkSyncTransport? network = null,
+        JournalSegments? segments = null)
     {
         _store = store;
         _transport = transport;
         _signer = signer;
         _clock = clock;
         _network = network;
+        _segments = segments;
     }
 
     /// <summary>Забирает события из транспорта, проверяет и сохраняет допустимые.</summary>
@@ -61,7 +74,91 @@ public sealed class SyncChannelEvents
             }
         }
 
+        await FindSegmentsAsync(report, cancellationToken).ConfigureAwait(false);
+
         return report;
+    }
+
+    /// <summary>
+    /// Ищет указатели на сегменты журнала в DHT и запрашивает недостающие
+    /// сегменты у пиров (§5.5, §8.2, шаг 2 и шаг 4).
+    /// </summary>
+    private async Task FindSegmentsAsync(SyncReport report, CancellationToken cancellationToken)
+    {
+        if (_network is null)
+        {
+            return;
+        }
+
+        foreach (var channelId in await _store.LoadSubscribedChannelsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (!ShouldSearchDht(channelId))
+            {
+                continue;
+            }
+
+            IReadOnlyList<SegmentPointer> pointers;
+            try
+            {
+                pointers = await _network.FindSegmentPointersAsync(channelId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // DHT недоступен: синхронизация продолжается по gossip.
+                continue;
+            }
+
+            foreach (var pointer in pointers)
+            {
+                // Указатель чужого канала не принимается: указатели недоверенные.
+                if (!string.Equals(pointer.Channel, channelId, StringComparison.Ordinal))
+                {
+                    report.Rejected++;
+                    report.Rejections.Add("segment-pointer-foreign-channel");
+                    continue;
+                }
+
+                if (await _store.LoadSegmentAsync(pointer.SegmentHash, cancellationToken).ConfigureAwait(false) is not null)
+                {
+                    continue;
+                }
+
+                // Содержимое забирается прямо из DHT по хешу (§5.11).
+                var content = await _network.DownloadSegmentAsync(pointer.SegmentHash, cancellationToken).ConfigureAwait(false);
+                if (content is not null)
+                {
+                    await AcceptSegmentAsync(channelId, pointer, content, report, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                // Не нашлось — содержимое просят у соседей (§8.2, шаг 4).
+                await _network.PublishMessageAsync(
+                    new SyncMessage(
+                        SyncMessageKinds.SegmentRequest,
+                        channelId,
+                        new JsonObject { ["hash"] = pointer.SegmentHash }),
+                    cancellationToken).ConfigureAwait(false);
+
+                report.SegmentRequests++;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Поиск указателей в DHT идёт не каждый раз: узел, который не отвечает,
+    /// не должен задерживать синхронизацию каждый проход (§8.6).
+    /// </summary>
+    private bool ShouldSearchDht(string channelId)
+    {
+        var now = _clock.UtcNow;
+
+        if (_dhtLookups.TryGetValue(channelId, out var last) && now - last < DhtLookupInterval)
+        {
+            return false;
+        }
+
+        _dhtLookups[channelId] = now;
+        return true;
     }
 
     /// <summary>Отдаёт локально сохранённые события подписчиков в сеть (§5.5).</summary>
@@ -88,6 +185,69 @@ public sealed class SyncChannelEvents
                 await _transport.PublishAsync(stored.Event, cancellationToken).ConfigureAwait(false);
                 published++;
             }
+        }
+
+        // Сегменты журнала публикуются вместе с событиями: без них догоняющий
+        // пир не узнает, какую историю канала качать (§5.11).
+        published += await PublishSegmentsAsync(cancellationToken).ConfigureAwait(false);
+
+        return published;
+    }
+
+    /// <summary>
+    /// Публикует сегменты журнала (§5.11, §8.2, шаг 2): содержимое уходит в DHT
+    /// по хешу, головы канала и указатели на сегменты — тоже в DHT.
+    /// </summary>
+    public async Task<int> PublishSegmentsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_network is null || _segments is null)
+        {
+            return 0;
+        }
+
+        var published = 0;
+        var blocks = await _store.LoadBlocksAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var channelId in await _store.LoadSubscribedChannelsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            // Заблокированный канал не публикуется (CH-08).
+            if (BlockPolicy.IsBlocked(blocks, channelId))
+            {
+                continue;
+            }
+
+            var events = (await _store.LoadEventsAsync(channelId, cancellationToken).ConfigureAwait(false))
+                .Where(stored => !stored.Archived)
+                .Select(stored => stored.Event)
+                .ToArray();
+
+            if (events.Length == 0)
+            {
+                continue;
+            }
+
+            var segments = _segments.Build(channelId, events, _clock.UtcNow);
+            var pointers = new List<SegmentPointer>();
+
+            foreach (var segment in segments)
+            {
+                var content = segment.Encode();
+                var pointer = JournalSegments.PointerOf(segment);
+
+                await _store.SaveSegmentAsync(channelId, pointer.SegmentHash, content, cancellationToken).ConfigureAwait(false);
+                await _network.PublishSegmentAsync(pointer, content, cancellationToken).ConfigureAwait(false);
+
+                pointers.Add(pointer);
+                published++;
+            }
+
+            var heads = new ChannelHeads(
+                channelId,
+                JournalSegments.ComputeHeads(events),
+                pointers,
+                _clock.UtcNow);
+
+            await _network.PublishChannelHeadsAsync(heads, cancellationToken).ConfigureAwait(false);
         }
 
         return published;
@@ -160,6 +320,14 @@ public sealed class SyncChannelEvents
 
             case SyncMessageKinds.Request:
                 await HandleRequestAsync(message, report, cancellationToken).ConfigureAwait(false);
+                break;
+
+            case SyncMessageKinds.Segment:
+                await HandleSegmentAsync(message, report, cancellationToken).ConfigureAwait(false);
+                break;
+
+            case SyncMessageKinds.SegmentRequest:
+                await HandleSegmentRequestAsync(message, report, cancellationToken).ConfigureAwait(false);
                 break;
 
             default:
@@ -307,6 +475,160 @@ public sealed class SyncChannelEvents
                 grant with { Used = true, BoundDevice = device },
                 cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Приём сегмента журнала (§5.11): содержимое недоверенное, поэтому сначала
+    /// сверяется идентификатор, потом канал и подписи каждого события.
+    /// </summary>
+    private async Task HandleSegmentAsync(SyncMessage message, SyncReport report, CancellationToken cancellationToken)
+    {
+        if (_segments is null)
+        {
+            return;
+        }
+
+        var hash = message.Payload["hash"]?.GetValue<string>();
+        var torrent = message.Payload["torrent"]?.GetValue<string>();
+        var data = message.Payload["data"]?.GetValue<string>();
+
+        if (string.IsNullOrEmpty(hash) || string.IsNullOrEmpty(data))
+        {
+            report.Rejected++;
+            report.Rejections.Add("segment-malformed");
+            return;
+        }
+
+        byte[] content;
+        try
+        {
+            content = Convert.FromBase64String(data);
+        }
+        catch (FormatException)
+        {
+            report.Rejected++;
+            report.Rejections.Add("segment-malformed");
+            return;
+        }
+
+        // Идентификатор сегмента — это хеш его содержимого (§5.11).
+        if (!string.Equals(Hashing.Sha256Hex(content), hash, StringComparison.Ordinal))
+        {
+            report.Rejected++;
+            report.Rejections.Add("segment-hash-mismatch");
+            return;
+        }
+
+        // Упаковку сверяем по инфохэшу: упаковка одна и та же у всех пиров.
+        var expectedTorrent = string.IsNullOrEmpty(torrent)
+            ? SegmentTorrent.Pack(content).Infohash
+            : torrent;
+
+        var pointer = new SegmentPointer(
+            message.Channel,
+            hash,
+            expectedTorrent,
+            [],
+            0,
+            content.LongLength,
+            DateTimeOffset.UnixEpoch);
+
+        await AcceptSegmentAsync(message.Channel, pointer, content, report, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Приём сегмента журнала (§5.11): содержимое недоверенное, поэтому сначала
+    /// сверяются идентификатор и упаковка, потом канал и подписи каждого события.
+    /// </summary>
+    private async Task AcceptSegmentAsync(
+        string channelId,
+        SegmentPointer pointer,
+        byte[] content,
+        SyncReport report,
+        CancellationToken cancellationToken)
+    {
+        if (_segments is null)
+        {
+            return;
+        }
+
+        if (!string.Equals(Hashing.Sha256Hex(content), pointer.SegmentHash, StringComparison.Ordinal))
+        {
+            report.Rejected++;
+            report.Rejections.Add("segment-hash-mismatch");
+            return;
+        }
+
+        if (!SegmentTorrent.TryVerify(content, pointer.TorrentHash, out var torrentError))
+        {
+            report.Rejected++;
+            report.Rejections.Add(torrentError ?? "segment-torrent-mismatch");
+            return;
+        }
+
+        if (!JournalSegment.TryDecode(content, out var segment, out var error) || segment is null)
+        {
+            report.Rejected++;
+            report.Rejections.Add("segment-" + (error ?? "malformed"));
+            return;
+        }
+
+        if (!string.Equals(segment.Channel, channelId, StringComparison.Ordinal))
+        {
+            report.Rejected++;
+            report.Rejections.Add("segment-foreign-channel");
+            return;
+        }
+
+        var check = await _segments.VerifyAsync(segment, cancellationToken).ConfigureAwait(false);
+        foreach (var rejection in check.Rejections)
+        {
+            report.Rejections.Add(rejection);
+        }
+
+        foreach (var evt in check.Accepted)
+        {
+            await SaveAsync(evt, cancellationToken).ConfigureAwait(false);
+            report.Accepted++;
+        }
+
+        await _store.SaveSegmentAsync(segment.Channel, pointer.SegmentHash, content, cancellationToken).ConfigureAwait(false);
+        report.SegmentsReceived++;
+    }
+
+    /// <summary>Запрос сегмента: отдаём сохранённый сегмент пиру (§8.2, шаг 4).</summary>
+    private async Task HandleSegmentRequestAsync(SyncMessage message, SyncReport report, CancellationToken cancellationToken)
+    {
+        if (_network is null)
+        {
+            return;
+        }
+
+        var hash = message.Payload["hash"]?.GetValue<string>();
+        if (string.IsNullOrEmpty(hash))
+        {
+            return;
+        }
+
+        var content = await _store.LoadSegmentAsync(hash, cancellationToken).ConfigureAwait(false);
+        if (content is null)
+        {
+            return;
+        }
+
+        await _network.PublishMessageAsync(
+            new SyncMessage(
+                SyncMessageKinds.Segment,
+                message.Channel,
+                new JsonObject
+                {
+                    ["hash"] = hash,
+                    ["torrent"] = SegmentTorrent.Pack(content).Infohash,
+                    ["data"] = Convert.ToBase64String(content),
+                }),
+            cancellationToken).ConfigureAwait(false);
+
+        report.SegmentsAnswered++;
     }
 
     /// <summary>Сводка пира: запрашиваем недостающие идентификаторы (§8.2, шаг 4).</summary>
@@ -497,6 +819,15 @@ public sealed class SyncReport
 
     /// <summary>Отданные по запросу события (§8.2, шаг 4).</summary>
     public int RequestsAnswered { get; set; }
+
+    /// <summary>Запрошенные сегменты журнала по указателям из DHT (§8.2, шаг 4).</summary>
+    public int SegmentRequests { get; set; }
+
+    /// <summary>Принятые сегменты журнала (§5.11).</summary>
+    public int SegmentsReceived { get; set; }
+
+    /// <summary>Отданные по запросу сегменты журнала (§8.2, шаг 4).</summary>
+    public int SegmentsAnswered { get; set; }
 
     public IList<string> Rejections { get; } = [];
 }

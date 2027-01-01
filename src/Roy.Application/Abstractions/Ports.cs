@@ -60,6 +60,12 @@ public interface ILocalStore
 
     Task SaveEventAsync(SignedEvent evt, DateTimeOffset receivedAt, CancellationToken cancellationToken = default);
 
+    /// <summary>Сохраняет сегмент журнала по его идентификатору (§5.11).</summary>
+    Task SaveSegmentAsync(string channelId, string hash, byte[] content, CancellationToken cancellationToken = default);
+
+    /// <summary>Забирает сохранённый сегмент журнала; null — сегмента нет.</summary>
+    Task<byte[]?> LoadSegmentAsync(string hash, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<StoredEvent>> LoadEventsAsync(string channelId, CancellationToken cancellationToken = default);
 
     /// <summary>Идентификаторы каналов, на которые устройство подписано.</summary>
@@ -78,6 +84,12 @@ public interface ILocalStore
 
     /// <summary>Идентификаторы родителей события — для проверки циклов (§5.11).</summary>
     Task<IReadOnlyList<string>> LoadParentIdsAsync(string channelId, string eventId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Головы канала: события, на которые не ссылается ни одно другое событие канала.
+    /// Новое событие наследует их как родителей — журнал остаётся связным (§5.11).
+    /// </summary>
+    Task<IReadOnlyList<string>> LoadChannelHeadsAsync(string channelId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Событие того же автора с тем же счётчиком lamport, но другим id —
@@ -259,6 +271,12 @@ public static class SyncMessageKinds
     /// <summary>Сводка известных идентификаторов событий — обмен сводками (§8.2, шаг 3).</summary>
     public const string Summary = "summary";
 
+    /// <summary>Сегмент журнала: пакет событий в каноническом CBOR (§5.11).</summary>
+    public const string Segment = "segment";
+
+    /// <summary>Запрос сегмента журнала по его идентификатору (§5.11, §8.2).</summary>
+    public const string SegmentRequest = "segment.request";
+
     /// <summary>Запрос недостающих событий, родителей или манифеста (§8.2, шаг 4).</summary>
     public const string Request = "request";
 
@@ -323,6 +341,30 @@ public interface INetworkSyncTransport : ISyncTransport
 
     /// <summary>Добавляет точку входа пира: инвайт самодостаточен и несёт адреса (§8.1).</summary>
     void AddPeer(string multiaddress);
+
+    /// <summary>
+    /// Публикует сегмент журнала в DHT по его идентификатору (§5.11).
+    /// Содержимое адресуется хешем, поэтому проверяется до разбора.
+    /// </summary>
+    Task PublishSegmentAsync(SegmentPointer pointer, byte[] content, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Публикует головы канала и указатели на актуальные сегменты в DHT
+    /// (§5.11, §8.2, шаг 2): по ним пиры находят, что докачивать.
+    /// </summary>
+    Task PublishChannelHeadsAsync(ChannelHeads heads, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ищет указатели на сегменты журнала канала в DHT (§8.2, шаг 2).
+    /// Пустой список — либо указателей нет, либо сеть недоступна.
+    /// </summary>
+    Task<IReadOnlyList<SegmentPointer>> FindSegmentPointersAsync(string channelId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Забирает содержимое сегмента журнала из DHT по его идентификатору (§5.11).
+    /// null — сегмента нет либо сеть недоступна.
+    /// </summary>
+    Task<byte[]?> DownloadSegmentAsync(string hash, CancellationToken cancellationToken = default);
 
     /// <summary>Подписывается на топики канала (§8.2, шаг 2).</summary>
     void SubscribeChannel(string channelId);

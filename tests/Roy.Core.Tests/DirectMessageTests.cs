@@ -410,6 +410,22 @@ public sealed class DirectMessageTests : IDisposable
     {
         private readonly HashSet<string> _topics = new(StringComparer.Ordinal);
 
+        /// <summary>Сегменты журнала: в тестах DHT не используется.</summary>
+        public Task PublishSegmentAsync(SegmentPointer pointer, byte[] content, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        /// <summary>Головы канала: в тестах DHT не используется.</summary>
+        public Task PublishChannelHeadsAsync(ChannelHeads heads, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        /// <summary>Указатели сегментов: в тестах DHT не используется.</summary>
+        public Task<IReadOnlyList<SegmentPointer>> FindSegmentPointersAsync(string channelId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<SegmentPointer>>([]);
+
+        /// <summary>Содержимое сегмента: в тестах DHT не используется.</summary>
+        public Task<byte[]?> DownloadSegmentAsync(string hash, CancellationToken cancellationToken = default)
+            => Task.FromResult<byte[]?>(null);
+
         private readonly Dictionary<string, List<Action<SyncMessage>>> _handlers = new(StringComparer.Ordinal);
 
         public List<SyncMessage> Published { get; } = [];

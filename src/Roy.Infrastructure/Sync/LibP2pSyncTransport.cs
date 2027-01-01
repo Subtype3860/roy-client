@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;
+using Libp2p.Protocols.KadDht;
+using Libp2p.Protocols.KadDht.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Multiformats.Address;
 using Nethermind.Libp2p;
@@ -45,12 +47,30 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
     private readonly List<string> _subscribedChannels = [];
     private readonly ConcurrentDictionary<string, Action<SyncMessage>> _messageHandlers = new(StringComparer.Ordinal);
     private readonly string _advertisedHost;
+    private readonly List<Multiaddress> _knownPeers = [];
+    private readonly object _dhtGate = new();
+    private KadDhtProtocol? _dht;
+    private Task? _dhtTask;
+    private CancellationTokenSource? _dhtCts;
+    private bool _dhtStarted;
+
+    /// <summary>
+    /// Предел ожидания операции DHT: сетевая ошибка не должна задерживать
+    /// синхронизацию и блокировать её (§8.6).
+    /// </summary>
+    private static readonly TimeSpan DhtTimeout = TimeSpan.FromSeconds(3);
 
     public LibP2pSyncTransport(int listenPort = 0, string listenHost = "0.0.0.0", string? advertisedHost = null)
     {
         _provider = new ServiceCollection()
             .AddPubsub()
-            .AddLibp2p(builder => builder.WithPubsub())
+            .AddKadDht(options =>
+            {
+                // Сегмент журнала до 256 КБ (§5.11): значение DHT должно его вмещать.
+                options.MaxValueSize = 320 * 1024;
+                options.MaxMessageSize = 1024 * 1024;
+            })
+            .AddLibp2p(builder => builder.WithPubsub().WithKadDht())
             .BuildServiceProvider();
 
         _peer = _provider.GetRequiredService<IPeerFactory>().Create();
@@ -81,6 +101,11 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
 
     public bool IsAvailable { get; private set; }
 
+    /// <summary>Статистика DHT — диагностика сети (§5.5).</summary>
+    public string DhtStatistics => _dht is null
+        ? "DHT недоступен"
+        : string.Join(", ", _dht.GetStatistics().Select(pair => pair.Key + "=" + pair.Value));
+
     public string Description => $"libp2p gossipsub (peer {PeerId})";
 
     /// <summary>Запускает прослушивание и маршрутизатор gossip (§8.2, шаг 1).</summary>
@@ -109,6 +134,207 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
         IsAvailable = true;
     }
 
+    /// <summary>
+    /// Публикует сегмент журнала в DHT по его идентификатору (§5.11):
+    /// содержимое адресуется хешем, поэтому получатель сверяет его до разбора.
+    /// </summary>
+    public async Task PublishSegmentAsync(SegmentPointer pointer, byte[] content, CancellationToken cancellationToken = default)
+    {
+        if (!EnsureDhtStarted())
+        {
+            return;
+        }
+
+        var dht = _dht;
+        if (dht is null)
+        {
+            return;
+        }
+
+        await RunDhtAsync(
+            token => dht.PutValueAsync(
+                Encoding.UTF8.GetBytes(SegmentPointer.SegmentKey(pointer.SegmentHash)),
+                content,
+                token),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Публикует головы канала и указатели на актуальные сегменты в DHT
+    /// (§5.11, §8.2, шаг 2): по ним пиры узнают, что докачивать.
+    /// </summary>
+    public async Task PublishChannelHeadsAsync(ChannelHeads heads, CancellationToken cancellationToken = default)
+    {
+        if (!EnsureDhtStarted())
+        {
+            return;
+        }
+
+        var dht = _dht;
+        if (dht is null)
+        {
+            return;
+        }
+
+        await RunDhtAsync(
+            token => dht.PutValueAsync(
+                Encoding.UTF8.GetBytes(ChannelHeads.HeadsKey(heads.Channel)),
+                heads.Encode(),
+                token),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Ищет указатели на сегменты журнала канала в DHT (§8.2, шаг 2).</summary>
+    public async Task<IReadOnlyList<SegmentPointer>> FindSegmentPointersAsync(
+        string channelId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!EnsureDhtStarted())
+        {
+            return [];
+        }
+
+        var dht = _dht;
+        if (dht is null || string.IsNullOrEmpty(channelId))
+        {
+            return [];
+        }
+
+        var value = await RunDhtValueAsync(
+            token => dht.GetValueAsync(
+                Encoding.UTF8.GetBytes(ChannelHeads.HeadsKey(channelId)),
+                token),
+            cancellationToken).ConfigureAwait(false);
+
+        if (value is null || value.Length == 0)
+        {
+            return [];
+        }
+
+        if (!ChannelHeads.TryDecode(value, out var heads, out _) || heads is null)
+        {
+            return [];
+        }
+
+        return heads.Segments;
+    }
+
+    /// <summary>Забирает содержимое сегмента журнала из DHT по его идентификатору (§5.11).</summary>
+    public async Task<byte[]?> DownloadSegmentAsync(string hash, CancellationToken cancellationToken = default)
+    {
+        if (!EnsureDhtStarted())
+        {
+            return null;
+        }
+
+        var dht = _dht;
+        if (dht is null || string.IsNullOrEmpty(hash))
+        {
+            return null;
+        }
+
+        var value = await RunDhtValueAsync(
+            token => dht.GetValueAsync(
+                Encoding.UTF8.GetBytes(SegmentPointer.SegmentKey(hash)),
+                token),
+            cancellationToken).ConfigureAwait(false);
+
+        return value is { Length: > 0 } ? value : null;
+    }
+
+    /// <summary>
+    /// Выполняет операцию DHT с пределом ожидания: недоступная сеть — обычная
+    /// ситуация, а не повод задерживать синхронизацию (§8.6).
+    /// </summary>
+    private static async Task<bool> RunDhtAsync(Func<CancellationToken, Task> operation, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var task = operation(cancellationToken);
+            var finished = await Task.WhenAny(task, Task.Delay(DhtTimeout, CancellationToken.None)).ConfigureAwait(false);
+
+            if (finished != task)
+            {
+                return false;
+            }
+
+            await task.ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Значение DHT с пределом ожидания; null — значения нет или сеть недоступна.</summary>
+    private static async Task<byte[]?> RunDhtValueAsync(
+        Func<CancellationToken, Task<byte[]?>> operation,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var task = operation(cancellationToken);
+            var finished = await Task.WhenAny(task, Task.Delay(DhtTimeout, CancellationToken.None)).ConfigureAwait(false);
+
+            return finished == task ? await task.ConfigureAwait(false) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Поднимает Kademlia DHT: поиск пиров, сегментов и голов (§5.5).
+    /// DHT нужен только для сегментов журнала, поэтому поднимается по требованию:
+    /// узел, который сегменты не ищет, не платит за фоновый цикл протокола.
+    /// </summary>
+    private bool EnsureDhtStarted()
+    {
+        lock (_dhtGate)
+        {
+            if (_dhtStarted)
+            {
+                return _dht is not null;
+            }
+
+            _dhtStarted = true;
+
+            try
+            {
+                var dht = _peer.GetKadDht();
+                if (dht is null)
+                {
+                    _dht = null;
+                    return false;
+                }
+
+                _dht = dht;
+                _dhtCts = new CancellationTokenSource();
+                _dhtTask = Task.Run(() => dht.RunAsync(_dhtCts.Token), CancellationToken.None);
+
+                // Ошибка фонового цикла не должна оставаться незамеченной.
+                _ = _dhtTask.ContinueWith(task => _ = task.Exception, TaskScheduler.Default);
+
+                // Известные пиры сразу попадают в таблицу маршрутизации.
+                foreach (var peer in _knownPeers)
+                {
+                    AddToRoutingTable(peer);
+                }
+
+                return true;
+            }
+            catch (Exception)
+            {
+                // Нет DHT — сеть работает на gossipsub: это допустимо, но поиск
+                // сегментов по указателям будет недоступен (§8.2).
+                _dht = null;
+                return false;
+            }
+        }
+    }
+
     /// <summary>Добавляет адрес пира: инвайт самодостаточен и несёт точки входа (§8.1).</summary>
     public void AddPeer(string multiaddress)
     {
@@ -119,12 +345,51 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
 
         try
         {
+            var address = Multiaddress.Decode(multiaddress);
+
             // Роутер сам дозвонится и согласует протокол gossip через peer store.
-            _peerStore.Discover([Multiaddress.Decode(multiaddress)]);
+            _peerStore.Discover([address]);
+
+            lock (_dhtGate)
+            {
+                _knownPeers.Add(address);
+            }
+
+            // Пир сразу попадает в таблицу маршрутизации DHT: иначе поиск
+            // указателей на сегменты не находит ничего (§5.5, §8.2, шаг 2).
+            AddToRoutingTable(address);
         }
         catch (Exception)
         {
             // Некорректный адрес игнорируется: приложение не должно падать из-за ввода.
+        }
+    }
+
+    /// <summary>
+    /// Добавляет пира в таблицу маршрутизации Kademlia. Адрес инвайта несёт
+    /// идентификатор пира, поэтому узел известен сразу, без ожидания identify.
+    /// </summary>
+    private void AddToRoutingTable(Multiaddress address)
+    {
+        if (_dht is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var peerId = address.GetPeerId();
+            if (peerId is null)
+            {
+                return;
+            }
+
+            var endpoint = address.GetEndpointPart();
+            _dht.AddNode(peerId.ToDhtNode(new List<string> { endpoint.ToString() }));
+        }
+        catch (Exception)
+        {
+            // Адрес без идентификатора пира в DHT непригоден: gossip при этом работает.
         }
     }
 
@@ -419,6 +684,24 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
         }
 
         _topics.Clear();
+
+        try
+        {
+            lock (_dhtGate)
+            {
+                _dhtCts?.Cancel();
+                _dhtCts?.Dispose();
+                _dhtCts = null;
+                _dht?.Dispose();
+                _dht = null;
+                _dhtStarted = false;
+                _knownPeers.Clear();
+            }
+        }
+        catch (Exception)
+        {
+            // Закрытие DHT не должно приводить к падению приложения.
+        }
 
         try
         {

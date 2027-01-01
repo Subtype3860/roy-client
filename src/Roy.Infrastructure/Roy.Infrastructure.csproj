@@ -14,6 +14,7 @@
     <PackageReference Include="Nethermind.Libp2p" Version="1.2.3" />
     <PackageReference Include="Nethermind.Libp2p.Protocols.Identify" Version="1.2.3" />
     <PackageReference Include="Nethermind.Libp2p.Protocols.IpTcp" Version="1.2.3" />
+    <PackageReference Include="Nethermind.Libp2p.Protocols.KadDht" Version="1.2.3" />
     <PackageReference Include="Nethermind.Libp2p.Protocols.Multistream" Version="1.2.3" />
     <PackageReference Include="Nethermind.Libp2p.Protocols.Noise" Version="1.2.3" />
     <PackageReference Include="Nethermind.Libp2p.Protocols.Ping" Version="1.2.3" />
