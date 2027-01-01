@@ -6,7 +6,7 @@ namespace Roy.Infrastructure.Media;
 /// Источник файла для встроенного плеера (PL-02): локальный кэш раздачи P2P.
 /// Файл открыт на чтение и общий доступ: пока докачиваются куски, размер растёт.
 /// </summary>
-public sealed class FileMediaPlaybackSource : IMediaPlaybackSource
+public sealed class FileMediaPlaybackSource : IMediaPlaybackSource, IDisposable
 {
     private readonly FileStream _stream;
     private readonly long _totalBytes;

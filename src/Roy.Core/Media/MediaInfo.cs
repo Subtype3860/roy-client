@@ -158,6 +158,36 @@ public sealed record MediaAttachment(
     }
 
     /// <summary>
+    /// Вложения из события поста: фото и видео с описанием раздачи.
+    /// Разбор подписанного события — до показа в ленте (FE-02).
+    /// </summary>
+    public static IReadOnlyList<MediaAttachment> FromEvent(JsonObject payload)
+    {
+        if (payload["media"] is not JsonArray array)
+        {
+            return [];
+        }
+
+        var result = new List<MediaAttachment>();
+
+        foreach (var node in array)
+        {
+            if (node is not JsonObject item)
+            {
+                continue;
+            }
+
+            var attachment = FromJson(item);
+            if (attachment is not null)
+            {
+                result.Add(attachment);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Читает вложение из события поста: вид, размер, кодек и описание раздачи.
     /// Разбор подписанного события — до показа в ленте (FE-02).
     /// </summary>

@@ -169,13 +169,15 @@ public sealed class WebmPlayerTests
         var file = BuildVideoFile();
         var truncated = file[..(SecondClusterOffset(file) + 3)];
 
-        var player = new WebmPlayer(new Vp9VideoDecoder(), new SystemClock());
+        var clock = new StepClock();
+        var player = new WebmPlayer(new Vp9VideoDecoder(), clock);
         Assert.True(await player.OpenAsync(new MemorySource(truncated), verified: true, ct));
 
         player.Play();
 
         // Позиция уходит за конец доступных кусков: плеер ждёт докачки (PL-02).
-        await Task.Delay(120, ct);
+        // Время двигается по шагам: проверка не зависит от загрузки машины.
+        clock.Advance(120);
         await player.AdvanceAsync(ct);
 
         Assert.Equal(PlaybackState.Buffering, player.State);
@@ -273,6 +275,22 @@ public sealed class WebmPlayerTests
         Assert.True(second >= 0);
 
         return first + cluster.Length + second;
+    }
+
+    /// <summary>
+    /// Часы теста: монотонное время двигается по шагам, поэтому состояние плеера
+    /// не зависит от загрузки машины.
+    /// </summary>
+    private sealed class StepClock : IClock
+    {
+        private long _ticks = DateTime.UtcNow.Ticks;
+
+        public DateTimeOffset UtcNow => new(_ticks, TimeSpan.Zero);
+
+        public DateTimeOffset MonotonicUtcNow => new(_ticks, TimeSpan.Zero);
+
+        public void Advance(long milliseconds)
+            => _ticks += TimeSpan.FromMilliseconds(milliseconds).Ticks;
     }
 
     /// <summary>Источник в памяти: так же, как файл в локальном кэше раздачи.</summary>

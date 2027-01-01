@@ -116,27 +116,5 @@ public sealed class ReadFeed
     /// до показа в ленте, чтобы встроенный плеер получил проверенное описание (FE-02).
     /// </summary>
     private static IReadOnlyList<MediaAttachment> ReadAttachments(JsonObject payload)
-    {
-        if (payload["media"] is not JsonArray array)
-        {
-            return [];
-        }
-
-        var attachments = new List<MediaAttachment>();
-        foreach (var node in array)
-        {
-            if (node is not JsonObject item)
-            {
-                continue;
-            }
-
-            var attachment = MediaAttachment.FromJson(item);
-            if (attachment is not null)
-            {
-                attachments.Add(attachment);
-            }
-        }
-
-        return attachments;
-    }
+        => MediaAttachment.FromEvent(payload);
 }

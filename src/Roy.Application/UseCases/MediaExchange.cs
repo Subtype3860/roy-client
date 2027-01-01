@@ -63,6 +63,10 @@ public sealed class MediaExchange
         // Учёт записи: вид, объём и прогресс — для «Хранилища» и порядка вытеснения (MD-11).
         _cache.Track(mediaId, kind, content.LongLength, content.LongLength, channelId);
 
+        // Собранный файл кладётся в кэш целиком: свой пост автор смотрит сразу,
+        // а встроенный плеер открывает только файлы кэша (PL-01, PL-04).
+        _cache.SaveFile(mediaId, content);
+
         await _network.PublishMessageAsync(
             new SyncMessage(SyncMessageKinds.Media, channelId, BuildOffer(offer)),
             cancellationToken).ConfigureAwait(false);
@@ -100,6 +104,79 @@ public sealed class MediaExchange
         {
             _cache.SetActive(offer.MediaId, false);
         }
+    }
+
+    /// <summary>
+    /// Докачка файла по описанию раздачи из подписанного события (§8.5, шаг 3):
+    /// куски берутся только у пиров, файл проверяется по подписанному SHA-256
+    /// и по хешам кусков из медиаинфо, и только потом попадает в кэш.
+    /// </summary>
+    /// <param name="attachment">Вложение из подписанного события поста.</param>
+    public async Task<MediaFetchResult> FetchAttachmentAsync(
+        string channelId,
+        MediaAttachment attachment,
+        CancellationToken cancellationToken = default)
+    {
+        var metainfo = attachment.Metainfo;
+        if (metainfo is null || string.IsNullOrEmpty(metainfo.Infohash))
+        {
+            return new MediaFetchResult(false, "В посте нет описания раздачи.", null, 0);
+        }
+
+        if (attachment.Size <= 0)
+        {
+            return new MediaFetchResult(false, "В посте не указан размер файла.", null, 0);
+        }
+
+        var pieceLength = (int)metainfo.PieceLength;
+        if (pieceLength <= 0)
+        {
+            return new MediaFetchResult(false, "В посте указана неверная длина куска.", null, 0);
+        }
+
+        // Подписанный хеш файла — из события поста: объявление раздачи ему не доверяют.
+        var offer = new MediaOffer(
+            metainfo.Infohash,
+            metainfo.Infohash,
+            attachment.Sha256 ?? string.Empty,
+            attachment.Size,
+            pieceLength,
+            (int)((attachment.Size + pieceLength - 1) / pieceLength));
+
+        var kind = string.Equals(attachment.Kind, MediaKinds.Video, StringComparison.Ordinal)
+            ? MediaKind.Video
+            : MediaKind.Photo;
+
+        return await FetchAsync(channelId, offer, ExpectedPieces(metainfo), cancellationToken, kind)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Хеши кусков из медиаинфо: слой кусков разобран по 32 байта на хеш.</summary>
+    private static IReadOnlyList<byte[]> ExpectedPieces(TorrentMetainfo metainfo)
+    {
+        var file = metainfo.Files.FirstOrDefault();
+        if (file is null || string.IsNullOrEmpty(file.PieceLayer))
+        {
+            return [];
+        }
+
+        byte[] blob;
+        try
+        {
+            blob = Convert.FromBase64String(file.PieceLayer);
+        }
+        catch (FormatException)
+        {
+            return [];
+        }
+
+        var result = new List<byte[]>();
+        for (var offset = 0; offset + 32 <= blob.Length; offset += 32)
+        {
+            result.Add(blob.AsSpan(offset, 32).ToArray());
+        }
+
+        return result;
     }
 
     private async Task<MediaFetchResult> FetchCoreAsync(

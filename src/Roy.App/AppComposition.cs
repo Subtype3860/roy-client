@@ -61,17 +61,10 @@ public static class AppComposition
         var publishComment = new PublishComment(store, vault, signer, clock);
         var readComments = new ReadComments(store);
         var publishManifest = new PublishManifest(store, vault, signer, clock, transport);
-        var sync = new SyncChannelEvents(store, transport, signer, clock, transport, new JournalSegments(store, signer), publishManifest);
-        var network = new NetworkBootstrap(transport, store, publishManifest, sync);
-        var manageAuthors = new ManageAuthors(store, vault, signer, clock, transport, blocks);
-        var createAuthorInvite = new CreateAuthorInvite(store, vault, signer, clock, transport);
-        var exportIdentity = new ExportIdentity(vault, signer, clock);
-        var importIdentity = new ImportIdentity(vault, signer);
 
         // Медиа-конвейер (PoC этапа 0, §5.7–§5.8): конвертация, валидация, кэш и публикация.
         var mediaConverter = new SkiaMediaPipeline();
         var mediaCache = new FileMediaCache(paths.CacheDirectory, clock);
-        var publishMedia = new PublishMediaPost(store, vault, signer, clock, mediaConverter);
 
         // Политика хранилища: лимит кэша, вытеснение и переключатели передач (MD-04…MD-06).
         var mediaPolicy = new MediaPolicyEngine(
@@ -80,6 +73,18 @@ public static class AppComposition
             services.Storage,
             services.Network,
             services.Power);
+
+        // Раздача медиа по P2P: куски у пиров, файл проверяется и попадает в кэш (§5.7, §8.5).
+        var mediaExchange = new MediaExchange(mediaCache, transport, mediaPolicy);
+
+        var publishMedia = new PublishMediaPost(store, vault, signer, clock, mediaConverter, mediaExchange);
+
+        var sync = new SyncChannelEvents(store, transport, signer, clock, transport, new JournalSegments(store, signer), publishManifest, mediaExchange);
+        var network = new NetworkBootstrap(transport, store, publishManifest, sync);
+        var manageAuthors = new ManageAuthors(store, vault, signer, clock, transport, blocks);
+        var createAuthorInvite = new CreateAuthorInvite(store, vault, signer, clock, transport);
+        var exportIdentity = new ExportIdentity(vault, signer, clock);
+        var importIdentity = new ImportIdentity(vault, signer);
 
         MainWindowViewModel? shell = null;
 
@@ -209,7 +214,8 @@ public static class AppComposition
             network,
             new AppChannelListSource(store),
             directMessaging,
-            services.Tray);
+            services.Tray,
+            mediaExchange);
 
         return shell;
     }

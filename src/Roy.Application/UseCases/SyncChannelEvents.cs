@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Roy.Application.Abstractions;
 using Roy.Core.Channels;
 using Roy.Core.Limits;
+using Roy.Core.Media;
 using Roy.Core.Protocol;
 
 namespace Roy.Application.UseCases;
@@ -22,6 +23,7 @@ public sealed class SyncChannelEvents
     private readonly INetworkSyncTransport? _network;
     private readonly JournalSegments? _segments;
     private readonly PublishManifest? _publishManifest;
+    private readonly MediaExchange? _media;
 
     /// <summary>
     /// Время последнего поиска указателей по каналу: поиск в DHT идёт не каждый
@@ -48,7 +50,8 @@ public sealed class SyncChannelEvents
         IClock clock,
         INetworkSyncTransport? network = null,
         JournalSegments? segments = null,
-        PublishManifest? publishManifest = null)
+        PublishManifest? publishManifest = null,
+        MediaExchange? media = null)
     {
         _store = store;
         _transport = transport;
@@ -57,6 +60,7 @@ public sealed class SyncChannelEvents
         _network = network;
         _segments = segments;
         _publishManifest = publishManifest;
+        _media = media;
     }
 
     /// <summary>Забирает события из транспорта, проверяет и сохраняет допустимые.</summary>
@@ -580,7 +584,46 @@ public sealed class SyncChannelEvents
         if (decision is InboundDecision.Accepted or InboundDecision.AcceptedNotDisplayed)
         {
             await RequestMissingParentsAsync(evt, cancellationToken).ConfigureAwait(false);
+            ScheduleMediaFetch(evt, cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// Докачка медиа поста: файл берётся у пиров по описанию раздачи из подписанного
+    /// события (§8.5, шаг 3). Загрузка идёт в фоне и не задерживает синхронизацию.
+    /// </summary>
+    private void ScheduleMediaFetch(SignedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_media is null || !string.Equals(evt.Type, EventTypes.PostCreate, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var attachments = MediaAttachment.FromEvent(evt.Payload);
+        if (attachments.Count == 0)
+        {
+            return;
+        }
+
+        var channelId = evt.Channel;
+
+        _ = Task.Run(
+            async () =>
+            {
+                foreach (var attachment in attachments)
+                {
+                    try
+                    {
+                        await _media.FetchAttachmentAsync(channelId, attachment, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // Ошибка сети не должна ронять синхронизацию: файл докачается позже.
+                    }
+                }
+            },
+            CancellationToken.None);
     }
 
     /// <summary>

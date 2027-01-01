@@ -18,19 +18,22 @@ public sealed class PublishMediaPost
     private readonly IEd25519Signer _signer;
     private readonly IClock _clock;
     private readonly IMediaPipeline _pipeline;
+    private readonly MediaExchange? _exchange;
 
     public PublishMediaPost(
         ILocalStore store,
         IIdentityVault vault,
         IEd25519Signer signer,
         IClock clock,
-        IMediaPipeline pipeline)
+        IMediaPipeline pipeline,
+        MediaExchange? exchange = null)
     {
         _store = store;
         _vault = vault;
         _signer = signer;
         _clock = clock;
         _pipeline = pipeline;
+        _exchange = exchange;
     }
 
     public async Task<PublishMediaResult> RunAsync(
@@ -55,6 +58,7 @@ public sealed class PublishMediaPost
         }
 
         var attachments = new List<MediaAttachment>();
+        var files = new List<(MediaAttachment Attachment, byte[] Content)>();
 
         for (var index = 0; index < photos.Count; index++)
         {
@@ -90,7 +94,7 @@ public sealed class PublishMediaPost
                 }
             }
 
-            attachments.Add(new MediaAttachment(
+            var attachment = new MediaAttachment(
                 Guid.NewGuid().ToString("N"),
                 MediaKinds.Photo,
                 MediaLimits.MimeWebP,
@@ -103,7 +107,10 @@ public sealed class PublishMediaPost
                 metainfo,
                 converted.Sha256,
                 converted.PreviewSha256,
-                preview));
+                preview);
+
+            attachments.Add(attachment);
+            files.Add((attachment, converted.Photo));
         }
 
         var signed = await BuildEventAsync(text, attachments, includePreviews: true, cancellationToken)
@@ -122,7 +129,44 @@ public sealed class PublishMediaPost
         }
 
         await _store.SaveEventAsync(signed, _clock.MonotonicUtcNow, cancellationToken).ConfigureAwait(false);
+
+        // Файл раздаётся по P2P: куски у пиров, а в подписанном событии — описание раздачи.
+        await ShareAsync(files, cancellationToken).ConfigureAwait(false);
+
         return new PublishMediaResult(true, null, signed, attachments);
+    }
+
+    /// <summary>
+    /// Объявление раздачи для опубликованных файлов: куски раскладываются и
+    /// сохраняются в кэш, пиры узнают о раздаче (§5.7, §8.5).
+    /// </summary>
+    private async Task ShareAsync(
+        IReadOnlyList<(MediaAttachment Attachment, byte[] Content)> files,
+        CancellationToken cancellationToken)
+    {
+        if (_exchange is null || files.Count == 0)
+        {
+            return;
+        }
+
+        var identity = await _vault.GetOrCreateAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var (attachment, content) in files)
+        {
+            var metainfo = attachment.Metainfo;
+            if (metainfo is null || string.IsNullOrEmpty(metainfo.Infohash))
+            {
+                continue;
+            }
+
+            await _exchange.ShareAsync(
+                identity.ChannelId,
+                metainfo.Infohash,
+                content,
+                (int)metainfo.PieceLength,
+                cancellationToken,
+                MediaKind.Photo).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

@@ -12,6 +12,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 {
     private readonly BootstrapIdentity _bootstrap;
     private readonly SyncChannelEvents _sync;
+    private readonly MediaExchange? _media;
     private readonly NetworkBootstrap _network;
     private readonly IChannelListSource _channels;
     private readonly ICallService _calls;
@@ -63,9 +64,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         NetworkBootstrap network,
         IChannelListSource channelList,
         DirectMessaging direct,
-        ITrayIcon? tray = null)
+        ITrayIcon? tray = null,
+        MediaExchange? media = null)
     {
         _tray = tray;
+        _media = media;
         _bootstrap = bootstrap;
         _sync = sync;
         _network = network;
@@ -478,6 +481,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var report = await _sync.RunAsync().ConfigureAwait(true);
         await _sync.PublishLocalAsync().ConfigureAwait(true);
         await _sync.PublishSummariesAsync().ConfigureAwait(true);
+
+        // Раздача медиа: запрошенные куски отдаются пирам, полученные — принимаются (§5.7).
+        if (_media is not null)
+        {
+            await _media.PumpAsync().ConfigureAwait(true);
+        }
         await Feed.RefreshAsync().ConfigureAwait(true);
         await RefreshChannelListAsync().ConfigureAwait(true);
 
