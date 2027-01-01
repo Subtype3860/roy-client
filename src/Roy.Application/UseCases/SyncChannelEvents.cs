@@ -525,6 +525,16 @@ public sealed class SyncChannelEvents
                 await HandleManifestRequestAsync(message, report, cancellationToken).ConfigureAwait(false);
                 break;
 
+            case SyncMessageKinds.Media:
+                // Сообщения раздачи забирает тот же цикл: общая очередь сообщений одна,
+                // и без передачи их дальше куски раздачи пропадали бы (AC-03).
+                if (_media is not null)
+                {
+                    await _media.HandleMessageAsync(message, cancellationToken).ConfigureAwait(false);
+                }
+
+                break;
+
             default:
                 // Неизвестный вид сообщения игнорируется: формат сообщений не доверенный.
                 break;

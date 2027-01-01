@@ -28,6 +28,28 @@ internal sealed class Program
             }
         }
 
+        // Сквозной прогон обмена между двумя экземплярами (AC-02, AC-03, AC-07, AC-09, AC-11):
+        // лента, комментарии, личные сообщения и раздача медиа. Запускается без окна.
+        if (args.Any(a => a.StartsWith("--exchange=", StringComparison.OrdinalIgnoreCase)))
+        {
+            var exchangeOptions = ExchangeOptions.TryParse(args);
+            if (exchangeOptions is null)
+            {
+                Console.Error.WriteLine("Неверный параметр --exchange: ожидается author или reader.");
+                return 2;
+            }
+
+            try
+            {
+                return ExchangeHost.RunAsync(exchangeOptions).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Прогон обмена не выполнен: " + ex.Message);
+                return 2;
+            }
+        }
+
         // Стенд замера бюджетов §10.1 (AC-22): конвертация, публикация фото,
         // запуск плеера и раздача в локальной сети. Запускается без окна.
         var benchOptions = BenchOptions.TryParse(args);

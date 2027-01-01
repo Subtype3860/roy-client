@@ -406,7 +406,7 @@ public sealed class DirectMessageTests : IDisposable
     /// Транспорт с подписками по топикам и видам сообщений: так же, как в сети,
     /// конверт приходит только в свой диалог.
     /// </summary>
-    private class FakeTransport : INetworkSyncTransport
+    internal class FakeTransport : INetworkSyncTransport
     {
         private readonly HashSet<string> _topics = new(StringComparer.Ordinal);
 

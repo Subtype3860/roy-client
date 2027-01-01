@@ -475,64 +475,86 @@ public sealed class MediaExchange
                 continue;
             }
 
-            var action = message.Payload["action"]?.GetValue<string>() ?? string.Empty;
-
-            if (string.Equals(action, MediaMessageKinds.Request, StringComparison.Ordinal))
+            if (await HandleMessageAsync(message, cancellationToken).ConfigureAwait(false))
             {
-                // Кусок не отдаётся, когда передачи приостановлены (MD-06).
-                if (await GetBlockReasonAsync(cancellationToken).ConfigureAwait(false) is not null)
-                {
-                    continue;
-                }
-
-                var mediaId = message.Payload["mediaId"]?.GetValue<string>() ?? string.Empty;
-                var index = message.Payload["index"]?.GetValue<int>() ?? -1;
-                var piece = _cache.LoadPiece(mediaId, index);
-                if (piece is null)
-                {
-                    continue;
-                }
-
-                _cache.AddUploaded(mediaId, piece.Length);
-
-                var response = new MediaPieceMessage(mediaId, index, Hash(piece), piece);
-                var body = response.ToJson();
-                body["action"] = MediaMessageKinds.Piece;
-
-                // Номер попытки переносится в ответ: повторный ответ на тот же
-                // запрос должен отличаться, иначе gossip его отбросит (AC-03).
-                if (message.Payload["attempt"] is JsonValue attempt &&
-                    attempt.TryGetValue<int>(out var attemptValue))
-                {
-                    body["attempt"] = attemptValue;
-                }
-
-                await _network.PublishMessageAsync(
-                    new SyncMessage(SyncMessageKinds.Media, message.Channel, body),
-                    cancellationToken).ConfigureAwait(false);
                 served++;
-            }
-            else if (string.Equals(action, MediaMessageKinds.Piece, StringComparison.Ordinal))
-            {
-                var piece = MediaPieceMessage.FromJson(message.Payload);
-                if (piece is null)
-                {
-                    continue;
-                }
-
-                // Куски с чужим хешем не сохраняются: файл не будет собран из них.
-                var expected = Convert.ToHexString(SHA256.HashData(piece.Data)).ToLowerInvariant();
-                if (!string.Equals(expected, piece.Sha256, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                _cache.SavePiece(piece.MediaId, piece.Index, piece.Data);
-                _cache.AddReceived(piece.MediaId, piece.Data.Length);
             }
         }
 
         return served;
+    }
+
+    /// <summary>
+    /// Обработка одного сообщения раздачи: запрошенный кусок отдаётся пиру, пришедший кусок
+    /// проверяется и кладётся в кэш. Сообщения раздачи забирает и цикл синхронизации —
+    /// общая очередь сообщений одна, и разбор по видам не должен терять куски (AC-03).
+    /// </summary>
+    /// <returns>true — кусок отдан пиру.</returns>
+    public async Task<bool> HandleMessageAsync(SyncMessage message, CancellationToken cancellationToken = default)
+    {
+        if (!string.Equals(message.Kind, SyncMessageKinds.Media, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var action = message.Payload["action"]?.GetValue<string>() ?? string.Empty;
+
+        if (string.Equals(action, MediaMessageKinds.Request, StringComparison.Ordinal))
+        {
+            // Кусок не отдаётся, когда передачи приостановлены (MD-06).
+            if (await GetBlockReasonAsync(cancellationToken).ConfigureAwait(false) is not null)
+            {
+                return false;
+            }
+
+            var mediaId = message.Payload["mediaId"]?.GetValue<string>() ?? string.Empty;
+            var index = message.Payload["index"]?.GetValue<int>() ?? -1;
+            var piece = _cache.LoadPiece(mediaId, index);
+            if (piece is null)
+            {
+                return false;
+            }
+
+            _cache.AddUploaded(mediaId, piece.Length);
+
+            var response = new MediaPieceMessage(mediaId, index, Hash(piece), piece);
+            var body = response.ToJson();
+            body["action"] = MediaMessageKinds.Piece;
+
+            // Номер попытки переносится в ответ: повторный ответ на тот же
+            // запрос должен отличаться, иначе gossip его отбросит (AC-03).
+            if (message.Payload["attempt"] is JsonValue attempt &&
+                attempt.TryGetValue<int>(out var attemptValue))
+            {
+                body["attempt"] = attemptValue;
+            }
+
+            await _network.PublishMessageAsync(
+                new SyncMessage(SyncMessageKinds.Media, message.Channel, body),
+                cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        if (string.Equals(action, MediaMessageKinds.Piece, StringComparison.Ordinal))
+        {
+            var piece = MediaPieceMessage.FromJson(message.Payload);
+            if (piece is null)
+            {
+                return false;
+            }
+
+            // Куски с чужим хешем не сохраняются: файл не будет собран из них.
+            var expected = Convert.ToHexString(SHA256.HashData(piece.Data)).ToLowerInvariant();
+            if (!string.Equals(expected, piece.Sha256, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            _cache.SavePiece(piece.MediaId, piece.Index, piece.Data);
+            _cache.AddReceived(piece.MediaId, piece.Data.Length);
+        }
+
+        return false;
     }
 
     private static JsonObject BuildOffer(MediaOffer offer)

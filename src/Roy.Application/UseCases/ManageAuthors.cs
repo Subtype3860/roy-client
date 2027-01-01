@@ -38,11 +38,23 @@ public sealed class ManageAuthors
 
     /// <summary>Добавляет автора в состав канала с указанной ролью (AU-02).</summary>
     public Task<RosterResult> AddAuthorAsync(string channelId, string authorKey, string role, CancellationToken cancellationToken = default)
-        => ApplyAsync(channelId, authorKey, role, Exclude: false, cancellationToken);
+        => ApplyAsync(channelId, authorKey, string.Empty, role, Exclude: false, cancellationToken);
+
+    /// <summary>
+    /// Добавляет автора вместе с ключом X25519 (AU-02, DM-02): без этого ключа
+    /// владелец не сможет зашифровать переписку с автором — конверт просто некуда шифровать.
+    /// </summary>
+    public Task<RosterResult> AddAuthorAsync(
+        string channelId,
+        string authorKey,
+        string authorX25519Key,
+        string role,
+        CancellationToken cancellationToken = default)
+        => ApplyAsync(channelId, authorKey, authorX25519Key, role, Exclude: false, cancellationToken);
 
     /// <summary>Исключает автора из состава: новая эпоха манифеста (AU-05).</summary>
     public Task<RosterResult> ExcludeAuthorAsync(string channelId, string authorKey, CancellationToken cancellationToken = default)
-        => ApplyAsync(channelId, authorKey, role: null, Exclude: true, cancellationToken);
+        => ApplyAsync(channelId, authorKey, string.Empty, role: null, Exclude: true, cancellationToken);
 
     /// <summary>Меняет роль автора (AU-02): управляет только владелец.</summary>
     public Task<RosterResult> SetRoleAsync(string channelId, string authorKey, string role, CancellationToken cancellationToken = default)
@@ -52,12 +64,13 @@ public sealed class ManageAuthors
             return Task.FromResult(new RosterResult(false, "Неизвестная роль."));
         }
 
-        return ApplyAsync(channelId, authorKey, role, Exclude: false, cancellationToken);
+        return ApplyAsync(channelId, authorKey, string.Empty, role, Exclude: false, cancellationToken);
     }
 
     private async Task<RosterResult> ApplyAsync(
         string channelId,
         string authorKey,
+        string authorX25519Key,
         string? role,
         bool Exclude,
         CancellationToken cancellationToken)
@@ -121,7 +134,11 @@ public sealed class ManageAuthors
 
             if (index >= 0)
             {
-                authors[index] = authors[index] with { Role = newRole };
+                // Ключ X25519 обновляется, только если он известен: смена роли не должна
+                // стирать ключ, по которому владелец пишет автору.
+                authors[index] = string.IsNullOrEmpty(authorX25519Key)
+                    ? authors[index] with { Role = newRole }
+                    : authors[index] with { Role = newRole, X25519PublicKey = authorX25519Key };
             }
             else
             {
@@ -130,7 +147,7 @@ public sealed class ManageAuthors
                     return new RosterResult(false, $"Состав ограничен {ProtocolLimits.MaxAuthorsInManifest} авторами (§4.4).");
                 }
 
-                authors.Add(new ManifestAuthor(authorKey, string.Empty, newRole));
+                authors.Add(new ManifestAuthor(authorKey, authorX25519Key, newRole));
             }
         }
 

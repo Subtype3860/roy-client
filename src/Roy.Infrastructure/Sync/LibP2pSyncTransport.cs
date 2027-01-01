@@ -734,12 +734,17 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
         yield return MediaTopicPrefix + channelId;
     }
 
+    /// <summary>
+    /// Топик по виду сообщения. Топик личного диалога уже готов: обе стороны
+    /// подписываются на него напрямую, и prefixes здесь испортили бы адресацию (DM-02).
+    /// </summary>
     private static string TopicIdFor(string kind, string channelId)
         => kind switch
         {
             SyncMessageKinds.Summary => SummaryTopicPrefix + channelId,
             SyncMessageKinds.Request => RequestTopicPrefix + channelId,
             SyncMessageKinds.Media => MediaTopicPrefix + channelId,
+            SyncMessageKinds.Direct or SyncMessageKinds.DirectAck => channelId,
             _ => TopicPrefix + channelId,
         };
 

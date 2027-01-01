@@ -69,6 +69,13 @@ public sealed class DirectMessaging
             throw new InvalidOperationException("Ключ получателя неизвестен: сообщение нельзя зашифровать.");
         }
 
+        // Пустой или короткий ключ — тоже не ключ: об этом сказано прямо,
+        // а не исключением криптографии (DM-02).
+        if (recipientKey.Length != X25519KeyLength)
+        {
+            throw new InvalidOperationException("Ключ получателя неизвестен: сообщение нельзя зашифровать.");
+        }
+
         var record = new DirectMessageRecord(
             Guid.NewGuid().ToString("N"),
             peerEd25519Key,
@@ -380,6 +387,9 @@ public sealed class DirectMessaging
 
         return null;
     }
+
+    /// <summary>Длина ключа X25519 в байтах.</summary>
+    private const int X25519KeyLength = 32;
 
     /// <summary>Публичный ключ из текстового вида «ed25519:&lt;base32&gt;».</summary>
     internal static byte[] DecodeKey(string keyText)

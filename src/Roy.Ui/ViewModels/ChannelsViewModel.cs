@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Roy.Application.Abstractions;
 using Roy.Application.UseCases;
 using Roy.Core.Channels;
+using Roy.Core.Identity;
 using Roy.Core.Protocol;
 
 namespace Roy.Ui.ViewModels;
@@ -165,21 +166,39 @@ public sealed partial class ChannelsViewModel : ViewModelBase
         StatusMessage = $"Ссылка действительна до {result.ExpiresAt.ToLocalTime():HH:mm dd.MM}. Активация привязывает приглашение к устройству.";
     }
 
-    /// <summary>Добавить автора в состав канала (AU-02).</summary>
+    /// <summary>
+    /// Добавить автора в состав канала (AU-02). Принимается и отпечаток Ed25519,
+    /// и полный блок публичного ключа устройства: во втором случае в состав
+    /// попадает и ключ X25519, без него владелец не сможет зашифровать переписку (DM-02).
+    /// </summary>
     [RelayCommand]
     private async Task AddAuthorAsync()
     {
         ErrorMessage = null;
         StatusMessage = null;
 
-        var result = await _manageAuthors.AddAuthorAsync(OwnChannelId, AuthorKey.Trim(), ManifestRoles.Author).ConfigureAwait(true);
+        var text = AuthorKey.Trim();
+        var block = PublicKeyBlock.Parse(text);
+
+        if (block is null && text.Length > 0 && !text.StartsWith("ed25519:", StringComparison.Ordinal))
+        {
+            ErrorMessage = "Нужен отпечаток ключа (ed25519:…) или полный блок публичного ключа устройства.";
+            return;
+        }
+
+        var result = block is null
+            ? await _manageAuthors.AddAuthorAsync(OwnChannelId, text, ManifestRoles.Author).ConfigureAwait(true)
+            : await _manageAuthors.AddAuthorAsync(OwnChannelId, block.Fingerprint, block.X25519PublicKey, ManifestRoles.Author).ConfigureAwait(true);
+
         if (!result.Applied)
         {
             ErrorMessage = result.Error;
             return;
         }
 
-        StatusMessage = $"Автор добавлен. {OwnChannelName}: эпоха {result.Epoch}, авторов {result.Authors}.";
+        StatusMessage = block is null
+            ? $"Автор добавлен. {OwnChannelName}: эпоха {result.Epoch}, авторов {result.Authors}. Переписка с автором недоступна: нужен блок публичного ключа."
+            : $"Автор добавлен вместе с ключом X25519. {OwnChannelName}: эпоха {result.Epoch}, авторов {result.Authors}.";
         AuthorKey = string.Empty;
         await RefreshAsync().ConfigureAwait(true);
     }
