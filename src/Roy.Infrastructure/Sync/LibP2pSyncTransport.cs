@@ -689,23 +689,14 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
 
     private void OnMessage(PeerId peerId, byte[] bytes)
     {
-        JsonNode? node;
-        try
-        {
-            node = JsonNode.Parse(bytes);
-        }
-        catch (System.Text.Json.JsonException)
+        // Сообщение из сети: битый JSON и повторяющиеся ключи — отказ, а не падение (AC-13).
+        if (JsonRead.ParseObject(bytes) is not JsonObject obj)
         {
             return;
         }
 
-        if (node is not JsonObject obj)
-        {
-            return;
-        }
-
-        var kind = obj["kind"]?.GetValue<string>() ?? string.Empty;
-        var channel = obj["channel"]?.GetValue<string>() ?? string.Empty;
+        var kind = JsonRead.String(obj, "kind");
+        var channel = JsonRead.String(obj, "channel");
 
         if (obj["body"] is not JsonObject body)
         {

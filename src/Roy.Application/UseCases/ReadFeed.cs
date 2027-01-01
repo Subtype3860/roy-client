@@ -85,9 +85,13 @@ public sealed class ReadFeed
                     continue;
                 }
 
-                var text = stored.Event.Payload["text"]?.GetValue<string>() ?? string.Empty;
-                var createdAt = Hashing.ParseTimestamp(stored.Event.Payload["createdAt"]?.GetValue<string>()
-                    ?? "1970-01-01T00:00:00.000Z");
+                var text = JsonRead.String(stored.Event.Payload, "text");
+                var createdAt = DateTimeOffset.UnixEpoch;
+                var createdAtText = JsonRead.String(stored.Event.Payload, "createdAt");
+                if (!string.IsNullOrEmpty(createdAtText))
+                {
+                    Hashing.TryParseTimestamp(createdAtText, out createdAt);
+                }
 
                 var effective = FeedOrdering.EffectiveCreatedAt(createdAt, stored.ReceivedAt, out var suspicious);
 
@@ -95,7 +99,7 @@ public sealed class ReadFeed
                     stored.Event.Id,
                     channelId,
                     channelName,
-                    stored.Event.Payload["author"]?.GetValue<string>() ?? string.Empty,
+                    JsonRead.String(stored.Event.Payload, "author"),
                     text,
                     createdAt,
                     effective,

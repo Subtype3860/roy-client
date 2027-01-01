@@ -24,6 +24,11 @@ public static class DemoVideoFactory
         int stepMs = 0)
     {
         var codec = new VP9Codec(800, 8, 30, 1);
+
+        // Частота задаётся явно: иначе кодировщик сверяет кадры по времени
+        // прихода и выдаёт разный результат от запуска к запуску.
+        codec.FrameRate = frameRate;
+
         var writer = new WebmWriter(width, height, frameRate);
 
         for (var index = 0; index < frames; index++)

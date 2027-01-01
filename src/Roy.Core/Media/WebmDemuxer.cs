@@ -168,6 +168,12 @@ public sealed class WebmDemuxer
             return false;
         }
 
+        // Размер заголовка задаётся файлом: значение вне файла — отказ (AC-13).
+        if (headerSize < 0 || headerSize > data.Length)
+        {
+            return false;
+        }
+
         var segmentStart = idLength + sizeLength + (int)headerSize;
         if (segmentStart >= data.Length
             || !Ebml.TryReadId(data, segmentStart, out id, out idLength)
@@ -185,6 +191,14 @@ public sealed class WebmDemuxer
         _nextOffset = _contentStart;
 
         ReadHeaders(data);
+
+        // Масштаб меток времени ограничен спецификацией: подделанное значение
+        // переполняет расчёт времени кадра и даёт отрицательные метки (AC-13).
+        if (_timecodeScaleNs <= 0 || _timecodeScaleNs > 1_000_000_000)
+        {
+            return false;
+        }
+
         Started = true;
         return true;
     }
@@ -469,7 +483,14 @@ public sealed class WebmDemuxer
             return;
         }
 
+        // Метка времени блока внутри кластера знаковая (Matroska), но блок не может
+        // идти раньше своего кластера: отрицательное смещение — повреждённый файл.
         var relative = (short)BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(cursor, 2));
+        if (relative < 0)
+        {
+            return;
+        }
+
         cursor += 2;
 
         var flags = data[cursor];

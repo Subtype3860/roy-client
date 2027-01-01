@@ -100,4 +100,30 @@ public static class Hashing
     public static DateTimeOffset ParseTimestamp(string value)
         => DateTimeOffset.Parse(value, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal);
+
+    /// <summary>
+    /// Метка времени из недоверенного источника: неразбираемое значение — отказ,
+    /// а не исключение (§6.14). Разбор отдаёт наружу только корректные метки.
+    /// </summary>
+    public static bool TryParseTimestamp(string? value, out DateTimeOffset parsed)
+    {
+        parsed = DateTimeOffset.UnixEpoch;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        if (!DateTimeOffset.TryParse(
+            value,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+            out parsed))
+        {
+            parsed = DateTimeOffset.UnixEpoch;
+            return false;
+        }
+
+        return true;
+    }
 }

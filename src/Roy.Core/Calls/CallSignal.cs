@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Roy.Core.Protocol;
 
 namespace Roy.Core.Calls;
 
@@ -45,7 +46,7 @@ public static class CallSignalParser
 
     public static CallSignal? TryParse(JsonObject body)
     {
-        var action = body["action"]?.GetValue<string>() ?? string.Empty;
+        var action = JsonRead.String(body, "action");
 
         switch (action)
         {

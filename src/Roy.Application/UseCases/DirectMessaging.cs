@@ -165,7 +165,8 @@ public sealed class DirectMessaging
             return null;
         }
 
-        var body = DirectMessageBody.FromJson(JsonNode.Parse(plaintext) as JsonObject);
+        // Расшифрованное тело приходит из сети: битый JSON — отказ, а не падение (AC-13).
+        var body = DirectMessageBody.FromJson(JsonRead.ParseObject(plaintext));
         if (body is null)
         {
             return null;

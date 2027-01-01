@@ -141,28 +141,37 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
                 if (node is JsonObject author)
                 {
                     authors.Add(new ManifestAuthor(
-                        author["ed25519"]?.GetValue<string>() ?? string.Empty,
-                        author["x25519"]?.GetValue<string>() ?? string.Empty,
-                        author["role"]?.GetValue<string>() ?? ManifestRoles.Author));
+                        JsonRead.String(author, "ed25519"),
+                        JsonRead.String(author, "x25519"),
+                        JsonRead.String(author, "role", ManifestRoles.Author)));
                 }
             }
         }
 
         var owner = payload["owner"]?.AsObject();
 
+        // Сохранённые данные тоже могут быть повреждены: мусор в метке времени
+        // не должно ронять чтение манифеста.
+        var createdAt = DateTimeOffset.UnixEpoch;
+        var createdAtText = JsonRead.String(payload, "createdAt");
+        if (!string.IsNullOrEmpty(createdAtText))
+        {
+            Hashing.TryParseTimestamp(createdAtText, out createdAt);
+        }
+
         return Task.FromResult<ChannelManifest?>(new ChannelManifest(
-            payload["channel"]?.GetValue<string>() ?? channelId,
-            payload["v"]?.GetValue<int>() ?? ProtocolVersion.Current,
-            payload["epoch"]?.GetValue<int>() ?? 1,
+            JsonRead.String(payload, "channel", channelId),
+            JsonRead.Int(payload, "v", ProtocolVersion.Current),
+            JsonRead.Int(payload, "epoch", 1),
             new ManifestOwner(
-                owner?["ed25519"]?.GetValue<string>() ?? string.Empty,
-                owner?["x25519"]?.GetValue<string>() ?? string.Empty),
-            payload["name"]?.GetValue<string>() ?? string.Empty,
-            payload["description"]?.GetValue<string>() ?? string.Empty,
-            payload["identiconSeed"]?.GetValue<string>() ?? string.Empty,
+                JsonRead.String(owner, "ed25519"),
+                JsonRead.String(owner, "x25519")),
+            JsonRead.String(payload, "name"),
+            JsonRead.String(payload, "description"),
+            JsonRead.String(payload, "identiconSeed"),
             authors,
-            payload["posting"]?.GetValue<string>() ?? ChannelManifest.DefaultPostingPolicy,
-            Hashing.ParseTimestamp(payload["createdAt"]?.GetValue<string>() ?? "1970-01-01T00:00:00.000Z")));
+            JsonRead.String(payload, "posting", ChannelManifest.DefaultPostingPolicy),
+            createdAt));
     }
 
     /// <summary>Сохраняет обложку канала: событие channel.cover и описание раздачи файла.</summary>
@@ -254,15 +263,22 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
             return Task.CompletedTask;
         }
 
+        var createdAt = DateTimeOffset.UnixEpoch;
+        var createdAtText = JsonRead.String(payload, "createdAt");
+        if (!string.IsNullOrEmpty(createdAtText))
+        {
+            Hashing.TryParseTimestamp(createdAtText, out createdAt);
+        }
+
         Events.Upsert(new EventDoc
         {
             Id = evt.Id,
-            ChannelId = payload["channel"]?.GetValue<string>() ?? string.Empty,
-            Type = payload["type"]?.GetValue<string>() ?? string.Empty,
-            Author = payload["author"]?.GetValue<string>() ?? string.Empty,
-            Epoch = payload["epoch"]?.GetValue<int>() ?? 0,
-            Lamport = payload["lamport"]?.GetValue<long>() ?? 0,
-            CreatedAt = Hashing.ParseTimestamp(payload["createdAt"]?.GetValue<string>() ?? "1970-01-01T00:00:00.000Z"),
+            ChannelId = JsonRead.String(payload, "channel"),
+            Type = JsonRead.String(payload, "type"),
+            Author = JsonRead.String(payload, "author"),
+            Epoch = JsonRead.Int(payload, "epoch"),
+            Lamport = JsonRead.Long(payload, "lamport"),
+            CreatedAt = createdAt,
             ReceivedAt = receivedAt,
             PayloadJson = CanonicalJson.SerializeToString(payload),
             Signature = evt.Signature,

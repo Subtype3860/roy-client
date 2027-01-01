@@ -225,12 +225,9 @@ public sealed class SyncChannelEvents
         SyncReport report,
         CancellationToken cancellationToken)
     {
-        JsonObject? json;
-        try
-        {
-            json = JsonNode.Parse(content) as JsonObject;
-        }
-        catch (JsonException)
+        // Манифест из сети: битый JSON и повторяющиеся ключи — отказ (AC-13).
+        var json = JsonRead.ParseObject(content);
+        if (json is null)
         {
             report.Rejections.Add("manifest-malformed");
             return;

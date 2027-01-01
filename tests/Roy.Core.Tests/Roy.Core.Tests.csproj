@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <None Update="TestVectors\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="corpus\**\*.b64" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

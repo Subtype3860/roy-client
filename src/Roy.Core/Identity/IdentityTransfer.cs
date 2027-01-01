@@ -139,7 +139,7 @@ public static class IdentityTransfer
         {
             node = JsonNode.Parse(Hashing.Base64UrlDecode(token!));
         }
-        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or InvalidOperationException)
         {
             error = "Тело части 1 не декодируется.";
             return false;
@@ -151,7 +151,7 @@ public static class IdentityTransfer
             return false;
         }
 
-        if (!string.Equals(obj["kind"]?.GetValue<string>(), "roy.identity.key", StringComparison.Ordinal))
+        if (!string.Equals(JsonRead.String(obj, "kind"), "roy.identity.key", StringComparison.Ordinal))
         {
             error = "Ожидалась часть 1 переноса личности.";
             return false;
@@ -179,19 +179,29 @@ public static class IdentityTransfer
             return false;
         }
 
+        // Метка времени приходит из сети: мусор в поле — отказ (AC-13).
+        var createdAt = DateTimeOffset.UnixEpoch;
+        var createdAtText = JsonRead.String(obj, "createdAt");
+        if (!string.IsNullOrEmpty(createdAtText) && !Hashing.TryParseTimestamp(createdAtText, out createdAt))
+        {
+            error = "Метка времени не разбирается.";
+            part = null;
+            return false;
+        }
+
         try
         {
             part = new IdentityKeyPart(
-                obj["v"]?.GetValue<int>() ?? ProtocolVersion.Current,
-                obj["channel"]?.GetValue<string>() ?? string.Empty,
-                obj["fingerprint"]?.GetValue<string>() ?? string.Empty,
-                Convert.FromBase64String(obj["ed25519Public"]?.GetValue<string>() ?? string.Empty),
-                Convert.FromBase64String(obj["x25519Public"]?.GetValue<string>() ?? string.Empty),
+                JsonRead.Int(obj, "v", ProtocolVersion.Current),
+                JsonRead.String(obj, "channel"),
+                JsonRead.String(obj, "fingerprint"),
+                Convert.FromBase64String(JsonRead.String(obj, "ed25519Public")),
+                Convert.FromBase64String(JsonRead.String(obj, "x25519Public")),
                 secret.AsSpan(0, 64).ToArray(),
                 secret.AsSpan(64, 32).ToArray(),
-                Hashing.ParseTimestamp(obj["createdAt"]?.GetValue<string>() ?? "1970-01-01T00:00:00.000Z"));
+                createdAt);
         }
-        catch (FormatException)
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
         {
             error = "Ключи устройства не декодируются.";
             part = null;
@@ -218,7 +228,7 @@ public static class IdentityTransfer
         {
             node = JsonNode.Parse(Hashing.Base64UrlDecode(token!));
         }
-        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or InvalidOperationException)
         {
             error = "Тело части 2 не декодируется.";
             return false;
@@ -272,7 +282,18 @@ public static class IdentityTransfer
             return false;
         }
 
-        var uri = new Uri(trimmed);
+        Uri uri;
+        try
+        {
+            uri = new Uri(trimmed);
+        }
+        catch (UriFormatException)
+        {
+            // Ссылка не разбирается как адрес — это просто неверная ссылка (AC-13).
+            error = $"Ожидалась ссылка вида {Scheme}://{path}/<token>.";
+            return false;
+        }
+
         if (!string.Equals(uri.Host, path, StringComparison.OrdinalIgnoreCase))
         {
             error = $"Ожидалась ссылка вида {Scheme}://{path}/<token>.";
@@ -299,8 +320,8 @@ public static class IdentityTransfer
             throw new FormatException("Секрет устройства отсутствует.");
         }
 
-        var algorithm = secret["alg"]?.GetValue<string>() ?? AlgorithmPlain;
-        var data = Convert.FromBase64String(secret["data"]?.GetValue<string>() ?? string.Empty);
+        var algorithm = JsonRead.String(secret, "alg", AlgorithmPlain);
+        var data = Convert.FromBase64String(JsonRead.String(secret, "data"));
 
         if (string.Equals(algorithm, AlgorithmPlain, StringComparison.Ordinal))
         {
@@ -317,10 +338,10 @@ public static class IdentityTransfer
             throw new FormatException("Требуется кодовая фраза.");
         }
 
-        var salt = Convert.FromBase64String(secret["salt"]?.GetValue<string>() ?? string.Empty);
-        var nonce = Convert.FromBase64String(secret["nonce"]?.GetValue<string>() ?? string.Empty);
-        var tag = Convert.FromBase64String(secret["tag"]?.GetValue<string>() ?? string.Empty);
-        var iterations = secret["iter"]?.GetValue<int>() ?? KdfIterations;
+        var salt = Convert.FromBase64String(JsonRead.String(secret, "salt"));
+        var nonce = Convert.FromBase64String(JsonRead.String(secret, "nonce"));
+        var tag = Convert.FromBase64String(JsonRead.String(secret, "tag"));
+        var iterations = JsonRead.Int(secret, "iter", KdfIterations);
 
         var key = Rfc2898DeriveBytes.Pbkdf2(
             Encoding.UTF8.GetBytes(passphrase),

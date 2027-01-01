@@ -62,7 +62,7 @@ public static class CallSignalEnvelope
             return false;
         }
 
-        var signatureText = envelope[SignatureField]?.GetValue<string>();
+        var signatureText = JsonRead.String(envelope, SignatureField);
         if (string.IsNullOrEmpty(signatureText))
         {
             error = "Сигнал звонка не подписан (CA-03).";
@@ -93,7 +93,7 @@ public static class CallSignalEnvelope
     /// <summary>Открытый ключ подписанта из конверта; null — подписанта нет.</summary>
     public static byte[]? SignerKey(JsonObject envelope)
     {
-        var keyText = envelope[SignerField]?.GetValue<string>();
+        var keyText = JsonRead.String(envelope, SignerField);
         if (string.IsNullOrWhiteSpace(keyText))
         {
             return null;

@@ -29,7 +29,7 @@ public static class ManifestDocument
     /// <summary>Восстанавливает манифест из подписываемого представления.</summary>
     public static ChannelManifest? ParsePayload(JsonObject payload)
     {
-        if (!string.Equals(payload["type"]?.GetValue<string>(), EventTypes.ChannelManifest, StringComparison.Ordinal))
+        if (!string.Equals(JsonRead.String(payload, "type"), EventTypes.ChannelManifest, StringComparison.Ordinal))
         {
             return null;
         }
@@ -47,26 +47,40 @@ public static class ManifestDocument
                 if (node is JsonObject author)
                 {
                     authors.Add(new ManifestAuthor(
-                        author["ed25519"]?.GetValue<string>() ?? string.Empty,
-                        author["x25519"]?.GetValue<string>() ?? string.Empty,
-                        author["role"]?.GetValue<string>() ?? ManifestRoles.Author));
+                        JsonRead.String(author, "ed25519"),
+                        JsonRead.String(author, "x25519"),
+                        JsonRead.String(author, "role", ManifestRoles.Author)));
                 }
             }
         }
 
+        // Без идентификатора канала манифест бессмысленен: такой не принимается (SC-03).
+        if (string.IsNullOrEmpty(JsonRead.String(payload, "channel")))
+        {
+            return null;
+        }
+
+        // Метка времени приходит из сети: мусор в поле — отказ, а не исключение (SC-03).
+        var createdAtText = JsonRead.String(payload, "createdAt");
+        var createdAt = DateTimeOffset.UnixEpoch;
+        if (!string.IsNullOrEmpty(createdAtText) && !Hashing.TryParseTimestamp(createdAtText, out createdAt))
+        {
+            return null;
+        }
+
         return new ChannelManifest(
-            payload["channel"]?.GetValue<string>() ?? string.Empty,
-            payload["v"]?.GetValue<int>() ?? ProtocolVersion.Current,
-            payload["epoch"]?.GetValue<int>() ?? 1,
+            JsonRead.String(payload, "channel"),
+            JsonRead.Int(payload, "v", ProtocolVersion.Current),
+            JsonRead.Int(payload, "epoch", 1),
             new ManifestOwner(
-                owner["ed25519"]?.GetValue<string>() ?? string.Empty,
-                owner["x25519"]?.GetValue<string>() ?? string.Empty),
-            payload["name"]?.GetValue<string>() ?? string.Empty,
-            payload["description"]?.GetValue<string>() ?? string.Empty,
-            payload["identiconSeed"]?.GetValue<string>() ?? string.Empty,
+                JsonRead.String(owner, "ed25519"),
+                JsonRead.String(owner, "x25519")),
+            JsonRead.String(payload, "name"),
+            JsonRead.String(payload, "description"),
+            JsonRead.String(payload, "identiconSeed"),
             authors,
-            payload["posting"]?.GetValue<string>() ?? ChannelManifest.DefaultPostingPolicy,
-            Hashing.ParseTimestamp(payload["createdAt"]?.GetValue<string>() ?? "1970-01-01T00:00:00.000Z"));
+            JsonRead.String(payload, "posting", ChannelManifest.DefaultPostingPolicy),
+            createdAt);
     }
 
     /// <summary>

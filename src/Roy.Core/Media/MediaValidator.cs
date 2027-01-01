@@ -466,6 +466,12 @@ public static class WebMFormat
             return false;
         }
 
+        // Размер заголовка задаётся файлом: значение вне файла — отказ (AC-13).
+        if (headerSize < 0 || headerSize > data.Length)
+        {
+            return false;
+        }
+
         var segmentStart = idLength + sizeLength + (int)headerSize;
         if (!Ebml.TryReadId(data, segmentStart, out id, out idLength) || id != SegmentId)
         {
@@ -631,7 +637,7 @@ internal static class Ebml
         id = 0;
         length = 0;
 
-        if (offset >= data.Length)
+        if (offset < 0 || offset >= data.Length)
         {
             return false;
         }
@@ -679,7 +685,7 @@ internal static class Ebml
         length = 0;
         unknown = false;
 
-        if (offset >= data.Length)
+        if (offset < 0 || offset >= data.Length)
         {
             return false;
         }
@@ -743,7 +749,7 @@ internal static class Ebml
     {
         var offset = start;
 
-        while (offset < end)
+        while (offset >= 0 && offset < end)
         {
             if (!TryReadId(data, offset, out var id, out var idLength))
             {
@@ -776,6 +782,11 @@ internal static class Ebml
 
     internal static ulong ReadUInt(ReadOnlySpan<byte> data, Element element)
     {
+        if (element.ContentStart < 0 || element.ContentEnd < element.ContentStart || element.ContentEnd > data.Length)
+        {
+            return 0;
+        }
+
         var span = data.Slice(element.ContentStart, element.ContentEnd - element.ContentStart);
         ulong value = 0;
         foreach (var b in span)
@@ -788,6 +799,11 @@ internal static class Ebml
 
     internal static double ReadFloat(ReadOnlySpan<byte> data, Element element)
     {
+        if (element.ContentStart < 0 || element.ContentEnd < element.ContentStart || element.ContentEnd > data.Length)
+        {
+            return 0;
+        }
+
         var span = data.Slice(element.ContentStart, element.ContentEnd - element.ContentStart);
         if (span.Length == 4)
         {
@@ -804,6 +820,11 @@ internal static class Ebml
 
     internal static string ReadString(ReadOnlySpan<byte> data, Element element)
     {
+        if (element.ContentStart < 0 || element.ContentEnd < element.ContentStart || element.ContentEnd > data.Length)
+        {
+            return string.Empty;
+        }
+
         var span = data.Slice(element.ContentStart, element.ContentEnd - element.ContentStart);
         return System.Text.Encoding.UTF8.GetString(span).TrimEnd('\0');
     }

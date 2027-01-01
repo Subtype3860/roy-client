@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Roy.Core.Limits;
+using Roy.Core.Protocol;
 
 namespace Roy.Core.Calls;
 
@@ -151,8 +152,8 @@ public static class CallSignalCodec
     public static bool TryReadOffer(JsonObject body, out CallOfferPayload? payload, out string? error)
     {
         payload = null;
-        var callId = body["callId"]?.GetValue<string>() ?? string.Empty;
-        var sdp = body["sdp"]?.GetValue<string>() ?? string.Empty;
+        var callId = JsonRead.String(body, "callId");
+        var sdp = JsonRead.String(body, "sdp");
 
         if (!TryValidateCallId(callId, out error))
         {
@@ -164,15 +165,15 @@ public static class CallSignalCodec
             return false;
         }
 
-        if (!TryValidateSlot(body["slot"]?.GetValue<string>(), out error))
+        if (!TryValidateSlot(JsonRead.String(body, "slot"), out error))
         {
             return false;
         }
 
-        var from = body["from"]?.GetValue<string>() ?? string.Empty;
-        var to = body["to"]?.GetValue<string>() ?? string.Empty;
-        var address = body["address"]?.GetValue<string>() ?? string.Empty;
-        var media = body["media"]?.GetValue<string>();
+        var from = JsonRead.String(body, "from");
+        var to = JsonRead.String(body, "to");
+        var address = JsonRead.String(body, "address");
+        var media = JsonRead.StringOrNull(body, "media");
 
         if (!TryValidatePeerId(from, out error))
         {
@@ -197,7 +198,7 @@ public static class CallSignalCodec
         payload = new CallOfferPayload(
             callId,
             sdp,
-            SlotOf(body["slot"]?.GetValue<string>()),
+            SlotOf(JsonRead.String(body, "slot")),
             from,
             to,
             media is null ? CallMediaKinds.Video : CallMediaKinds.Normalize(media),
@@ -209,8 +210,8 @@ public static class CallSignalCodec
     public static bool TryReadAnswer(JsonObject body, out CallAnswerPayload? payload, out string? error)
     {
         payload = null;
-        var callId = body["callId"]?.GetValue<string>() ?? string.Empty;
-        var sdp = body["sdp"]?.GetValue<string>() ?? string.Empty;
+        var callId = JsonRead.String(body, "callId");
+        var sdp = JsonRead.String(body, "sdp");
 
         if (!TryValidateCallId(callId, out error))
         {
@@ -222,12 +223,12 @@ public static class CallSignalCodec
             return false;
         }
 
-        if (!TryValidateSlot(body["slot"]?.GetValue<string>(), out error))
+        if (!TryValidateSlot(JsonRead.String(body, "slot"), out error))
         {
             return false;
         }
 
-        var media = body["media"]?.GetValue<string>();
+        var media = JsonRead.StringOrNull(body, "media");
 
         if (media is not null && !TryValidateMedia(media, out error))
         {
@@ -237,7 +238,7 @@ public static class CallSignalCodec
         payload = new CallAnswerPayload(
             callId,
             sdp,
-            SlotOf(body["slot"]?.GetValue<string>()),
+            SlotOf(JsonRead.String(body, "slot")),
             media is null ? CallMediaKinds.Video : CallMediaKinds.Normalize(media));
         error = null;
         return true;
@@ -246,9 +247,9 @@ public static class CallSignalCodec
     public static bool TryReadIce(JsonObject body, out CallIcePayload? payload, out string? error)
     {
         payload = null;
-        var callId = body["callId"]?.GetValue<string>() ?? string.Empty;
-        var candidate = body["candidate"]?.GetValue<string>() ?? string.Empty;
-        var mid = body["mid"]?.GetValue<string>() ?? string.Empty;
+        var callId = JsonRead.String(body, "callId");
+        var candidate = JsonRead.String(body, "candidate");
+        var mid = JsonRead.String(body, "mid");
 
         if (!TryValidateCallId(callId, out error))
         {
@@ -266,12 +267,12 @@ public static class CallSignalCodec
             return false;
         }
 
-        if (!TryValidateSlot(body["slot"]?.GetValue<string>(), out error))
+        if (!TryValidateSlot(JsonRead.String(body, "slot"), out error))
         {
             return false;
         }
 
-        payload = new CallIcePayload(callId, candidate, mid, SlotOf(body["slot"]?.GetValue<string>()));
+        payload = new CallIcePayload(callId, candidate, mid, SlotOf(JsonRead.String(body, "slot")));
         error = null;
         return true;
     }
@@ -280,8 +281,8 @@ public static class CallSignalCodec
     public static bool TryReadHangup(JsonObject body, out CallHangupPayload? payload, out string? error)
     {
         payload = null;
-        var callId = body["callId"]?.GetValue<string>() ?? string.Empty;
-        var reason = body["reason"]?.GetValue<string>() ?? string.Empty;
+        var callId = JsonRead.String(body, "callId");
+        var reason = JsonRead.String(body, "reason");
 
         if (!TryValidateCallId(callId, out error))
         {
@@ -302,7 +303,7 @@ public static class CallSignalCodec
     public static bool TryReadEnded(JsonObject body, out CallEndedPayload? payload, out string? error)
     {
         payload = null;
-        var callId = body["callId"]?.GetValue<string>() ?? string.Empty;
+        var callId = JsonRead.String(body, "callId");
 
         if (!TryValidateCallId(callId, out error))
         {
@@ -318,8 +319,8 @@ public static class CallSignalCodec
     public static bool TryReadReject(JsonObject body, out CallRejectPayload? payload, out string? error)
     {
         payload = null;
-        var callId = body["callId"]?.GetValue<string>() ?? string.Empty;
-        var reason = body["reason"]?.GetValue<string>() ?? string.Empty;
+        var callId = JsonRead.String(body, "callId");
+        var reason = JsonRead.String(body, "reason");
 
         if (!TryValidateCallId(callId, out error))
         {
@@ -340,8 +341,8 @@ public static class CallSignalCodec
     public static bool TryReadBusy(JsonObject body, out CallBusyPayload? payload, out string? error)
     {
         payload = null;
-        var callId = body["callId"]?.GetValue<string>() ?? string.Empty;
-        var reason = body["reason"]?.GetValue<string>() ?? string.Empty;
+        var callId = JsonRead.String(body, "callId");
+        var reason = JsonRead.String(body, "reason");
 
         if (!TryValidateCallId(callId, out error))
         {

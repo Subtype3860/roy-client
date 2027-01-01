@@ -113,11 +113,19 @@ public sealed record DirectMessageEnvelope(
             return null;
         }
 
-        var id = json["id"]?.GetValue<string>();
-        var from = json["from"]?.GetValue<string>();
-        var to = json["to"]?.GetValue<string>();
+        var id = JsonRead.String(json, "id");
+        var from = JsonRead.String(json, "from");
+        var to = JsonRead.String(json, "to");
 
         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to))
+        {
+            return null;
+        }
+
+        // Метка времени приходит из сети: мусор в поле — отказ (AC-13).
+        var createdAt = DateTimeOffset.UnixEpoch;
+        var createdAtText = JsonRead.String(json, "createdAt");
+        if (!string.IsNullOrEmpty(createdAtText) && !Hashing.TryParseTimestamp(createdAtText, out createdAt))
         {
             return null;
         }
@@ -128,13 +136,13 @@ public sealed record DirectMessageEnvelope(
                 id,
                 from,
                 to,
-                Hashing.ParseTimestamp(json["createdAt"]?.GetValue<string>() ?? "1970-01-01T00:00:00.000Z"),
-                Convert.FromBase64String(json["nonce"]?.GetValue<string>() ?? string.Empty),
-                Convert.FromBase64String(json["ephemeralPublicKey"]?.GetValue<string>() ?? string.Empty),
-                Convert.FromBase64String(json["ciphertext"]?.GetValue<string>() ?? string.Empty),
-                Convert.FromBase64String(json["signature"]?.GetValue<string>() ?? string.Empty));
+                createdAt,
+                Convert.FromBase64String(JsonRead.String(json, "nonce")),
+                Convert.FromBase64String(JsonRead.String(json, "ephemeralPublicKey")),
+                Convert.FromBase64String(JsonRead.String(json, "ciphertext")),
+                Convert.FromBase64String(JsonRead.String(json, "signature")));
         }
-        catch (FormatException)
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
         {
             return null;
         }

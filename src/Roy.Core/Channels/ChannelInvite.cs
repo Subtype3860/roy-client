@@ -141,20 +141,10 @@ public sealed record ChannelInvite(
             return false;
         }
 
-        JsonNode? node;
-        try
-        {
-            node = JsonNode.Parse(payloadBytes);
-        }
-        catch (System.Text.Json.JsonException)
+        var obj = JsonRead.ParseObject(payloadBytes);
+        if (obj is null)
         {
             error = "Манифест в инвайте не является корректным JSON.";
-            return false;
-        }
-
-        if (node is not JsonObject obj)
-        {
-            error = "Манифест в инвайте должен быть объектом.";
             return false;
         }
 
@@ -220,7 +210,18 @@ public sealed record ChannelInvite(
 
         if (trimmed.StartsWith(Scheme + "://", StringComparison.OrdinalIgnoreCase))
         {
-            var uri = new Uri(trimmed);
+            Uri uri;
+            try
+            {
+                uri = new Uri(trimmed);
+            }
+            catch (UriFormatException)
+            {
+                // Ссылка не разбирается как адрес — это просто неверная ссылка (AC-13).
+                error = "Ссылка инвайта не разбирается.";
+                return false;
+            }
+
             if (!string.Equals(uri.Host, JoinPath, StringComparison.OrdinalIgnoreCase))
             {
                 error = "Ожидалась ссылка вида roy://join/<token>.";
@@ -261,8 +262,9 @@ public sealed record ChannelInvite(
         {
             node = JsonNode.Parse(payload);
         }
-        catch (System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException)
         {
+            // Мусор в теле инвайта — отказ, а не падение (AC-13).
             error = "Тело инвайта не является корректным JSON.";
             return false;
         }
@@ -273,54 +275,49 @@ public sealed record ChannelInvite(
             return false;
         }
 
-        var channel = obj["channel"]?.GetValue<string>() ?? string.Empty;
+        var channel = JsonRead.String(obj, "channel");
         if (!channel.StartsWith(ChannelId.Prefix, StringComparison.Ordinal))
         {
             error = "Инвайт не содержит корректного идентификатора канала.";
             return false;
         }
 
-        var owner = obj["owner"]?.GetValue<string>() ?? string.Empty;
+        var owner = JsonRead.String(obj, "owner");
         if (string.IsNullOrEmpty(owner))
         {
             error = "Инвайт не содержит ключа владельца канала.";
             return false;
         }
 
-        var entryPoints = new List<string>();
-        if (obj["entryPoints"] is JsonArray array)
-        {
-            foreach (var item in array)
-            {
-                if (item is null)
-                {
-                    continue;
-                }
+        var entryPoints = JsonRead.Strings(obj["entryPoints"] as JsonArray);
 
-                entryPoints.Add(item.GetValue<string>());
-            }
+        // Срок инвайта приходит из сети: мусор в поле — отказ (AC-13).
+        var expiresAtText = JsonRead.String(obj, "expiresAt");
+        var expiresAt = DateTimeOffset.UnixEpoch;
+        if (!string.IsNullOrEmpty(expiresAtText) && !Hashing.TryParseTimestamp(expiresAtText, out expiresAt))
+        {
+            error = "Срок действия инвайта не разбирается.";
+            return false;
         }
 
-        var expiresAt = Hashing.ParseTimestamp(obj["expiresAt"]?.GetValue<string>() ?? "1970-01-01T00:00:00.000Z");
-
         invite = new ChannelInvite(
-            obj["v"]?.GetValue<int>() ?? ProtocolVersion.Current,
+            JsonRead.Int(obj, "v", ProtocolVersion.Current),
             channel,
-            obj["epoch"]?.GetValue<int>() ?? 1,
+            JsonRead.Int(obj, "epoch", 1),
             owner,
-            obj["name"]?.GetValue<string>() ?? string.Empty,
-            obj["description"]?.GetValue<string>() ?? string.Empty,
-            obj["identiconSeed"]?.GetValue<string>() ?? string.Empty,
+            JsonRead.String(obj, "name"),
+            JsonRead.String(obj, "description"),
+            JsonRead.String(obj, "identiconSeed"),
             entryPoints,
             expiresAt,
-            obj["singleUse"]?.GetValue<bool>() ?? false)
+            JsonRead.Bool(obj, "singleUse"))
         {
             Token = token,
-            Kind = obj["kind"]?.GetValue<string>() ?? KindJoin,
-            Nonce = obj["nonce"]?.GetValue<string>() ?? string.Empty,
-            Role = obj["role"]?.GetValue<string>() ?? ManifestRoles.Author,
-            ManifestPayload = obj["manifest"]?.GetValue<string>() ?? string.Empty,
-            ManifestSignature = obj["manifestSig"]?.GetValue<string>() ?? string.Empty,
+            Kind = JsonRead.String(obj, "kind", KindJoin),
+            Nonce = JsonRead.String(obj, "nonce"),
+            Role = JsonRead.String(obj, "role", ManifestRoles.Author),
+            ManifestPayload = JsonRead.String(obj, "manifest"),
+            ManifestSignature = JsonRead.String(obj, "manifestSig"),
         };
 
         return true;

@@ -72,12 +72,9 @@ public sealed class FileSyncTransport : ISyncTransport
                 continue;
             }
 
-            JsonNode? node;
-            try
-            {
-                node = JsonNode.Parse(text);
-            }
-            catch (System.Text.Json.JsonException)
+            // Файл из сети: битый JSON и повторяющиеся ключи — отказ, а не падение (AC-13).
+            var node = JsonRead.ParseObject(text);
+            if (node is null)
             {
                 continue;
             }
