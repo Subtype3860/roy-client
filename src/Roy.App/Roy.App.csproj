@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Roy.App</RootNamespace>
+    <Description>Общая сборка приложения для всех платформ (§10.5).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Roy.Ui\Roy.Ui.csproj" />
+    <ProjectReference Include="..\Roy.Application\Roy.Application.csproj" />
+    <ProjectReference Include="..\Roy.Infrastructure\Roy.Infrastructure.csproj" />
+    <ProjectReference Include="..\Roy.Platform.Abstractions\Roy.Platform.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

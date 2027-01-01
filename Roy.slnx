@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Roy.App/Roy.App.csproj" />
     <Project Path="src/Roy.Application/Roy.Application.csproj" />
     <Project Path="src/Roy.Core/Roy.Core.csproj" />
     <Project Path="src/Roy.Desktop/Roy.Desktop.csproj" />

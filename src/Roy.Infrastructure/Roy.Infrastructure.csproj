@@ -32,6 +32,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Exclude>Spelling\**\*.cs</Exclude>
     </Content>
+
+    <!-- На телефоне файлы пакета недоступны как обычные файлы, поэтому словарь
+         ещё и в ресурсах сборки: оттуда он распаковывается во временный каталог. -->
+    <EmbeddedResource Include="Spelling\ru_RU.aff" />
+    <EmbeddedResource Include="Spelling\ru_RU.dic" />
   </ItemGroup>
 
   <ItemGroup>

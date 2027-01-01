@@ -5,13 +5,13 @@ using Roy.Infrastructure.Media;
 using Roy.Platform.Abstractions;
 using Roy.Ui.ViewModels;
 
-namespace Roy.Desktop;
+namespace Roy.App;
 
 /// <summary>
-/// Плеер для настольной головы: файл берётся из локального кэша раздачи P2P,
+/// Плеер ленты для любой головы: файл берётся из локального кэша раздачи P2P,
 /// декодирование — встроенное (VP9 и Opus), звук выводится на устройство.
 /// </summary>
-internal sealed class DesktopWebmPlayerSource : IWebmPlayerSource
+public sealed class AppWebmPlayerSource : IWebmPlayerSource
 {
     private readonly IMediaCache _cache;
     private readonly IVideoFrameDecoder _videoDecoder;
@@ -19,7 +19,7 @@ internal sealed class DesktopWebmPlayerSource : IWebmPlayerSource
     private readonly IAudioPlayback? _audio;
     private readonly IClock _clock;
 
-    public DesktopWebmPlayerSource(
+    public AppWebmPlayerSource(
         IMediaCache cache,
         IVideoFrameDecoder videoDecoder,
         IAudioPacketDecoder audioDecoder,

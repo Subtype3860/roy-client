@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Roy.Ios</RootNamespace>
+    <Description>Голова клиента для iOS и iPadOS (§4.3).</Description>
+    <ApplicationId>net.roy.client</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.iOS" Version="12.2.2" />
+    <PackageReference Include="SkiaSharp.NativeAssets.iOS" Version="3.119.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Roy.App\Roy.App.csproj" />
+    <ProjectReference Include="..\Roy.Ui\Roy.Ui.csproj" />
+  </ItemGroup>
+
+</Project>

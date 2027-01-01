@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!-- Сеть: узел libp2p поднимается локально, внешние сервисы не используются (§13). -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+  <!-- Уведомления о входящем звонке и о фоновой работе (§4.3, ST-02). -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <!-- Фоновая синхронизация: foreground service с типом dataSync (§4.3). -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+  <application android:label="Рой" android:icon="@drawable/icon"
+               android:theme="@style/MyTheme.NoActionBar"
+               android:usesCleartextTraffic="false"></application>
+
+</manifest>

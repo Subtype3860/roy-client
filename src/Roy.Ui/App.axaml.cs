@@ -21,14 +21,14 @@ public partial class App : Avalonia.Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        if (ViewModelFactory is null)
+        {
+            throw new InvalidOperationException(
+                "Точка сборки зависимостей не задана: платформенная голова должна установить App.ViewModelFactory.");
+        }
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            if (ViewModelFactory is null)
-            {
-                throw new InvalidOperationException(
-                    "Точка сборки зависимостей не задана: платформенная голова должна установить App.ViewModelFactory.");
-            }
-
             var viewModel = ViewModelFactory();
             desktop.MainWindow = new MainWindow { DataContext = viewModel };
             _ = viewModel.InitializeAsync();
@@ -39,12 +39,19 @@ public partial class App : Avalonia.Application
                 _ = CaptureScreenshotAsync(desktop.MainWindow);
             }
         }
+        else if (ApplicationLifetime is ISingleViewApplicationLifetime single)
+        {
+            // Телефон: окна нет, приложение показывает один экран (§9.6).
+            var viewModel = ViewModelFactory();
+            single.MainView = new MainView { DataContext = viewModel };
+            _ = viewModel.InitializeAsync();
+        }
 
         base.OnFrameworkInitializationCompleted();
     }
 
     /// <summary>Снимает окно приложения в PNG-файл через движок Avalonia.</summary>
-    private static async Task CaptureScreenshotAsync(Window window)
+    private static async Task CaptureScreenshotAsync(Visual host)
     {
         try
         {
@@ -52,7 +59,15 @@ public partial class App : Avalonia.Application
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (window.Content is not Visual visual)
+                // Снимается содержимое: окно на ПК и экран на телефоне.
+                var visual = host switch
+                {
+                    Window window => window.Content as Visual,
+                    ContentControl control => control.Content as Visual,
+                    _ => host,
+                };
+
+                if (visual is null)
                 {
                     return;
                 }

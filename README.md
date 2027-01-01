@@ -67,6 +67,8 @@
 | AU-04, AU-05 проверка чужих событий, архив исключённого | `Roy.Core/Channels/InboundEventPolicy.cs`, `Roy.Application/UseCases/SyncChannelEvents.cs` |
 | AU-08 публикация собственного манифеста | `Roy.Application/UseCases/PublishManifest.cs`, `NetworkBootstrap.cs` |
 | §5.5, §8.2 сеть libp2p, сводки, докачка | `Roy.Infrastructure/Sync/LibP2pSyncTransport.cs`, `SyncChannelEvents.cs` |
+| §5.11 сегменты журнала и указатели в DHT | `Roy.Core/Protocol/Cbor.cs`, `JournalSegment.cs`, `SegmentTorrent.cs`, `Roy.Application/UseCases/JournalSegments.cs` — канонический CBOR, торрент v2, Kademlia |
+| §4.3, §10.5 платформенные головы и общая сборка | `src/Roy.App/AppComposition.cs`, `src/Roy.Android/`, `src/Roy.Ios/`, `src/Roy.Desktop/CompositionRoot.cs` |
 | CM-01…CM-03 комментарии | `Roy.Application/UseCases/PublishComment.cs`, `ReadComments.cs` |
 | §5.3 домен подписи типа события | `Roy.Core/Protocol/EventModel.cs` (`SignatureDomain.ForEvent`) |
 | §5.6 локальное хранилище | `Roy.Infrastructure/Storage/LiteDbLocalStore.cs` |
@@ -558,6 +560,12 @@ dotnet run --project tests/Roy.Core.Tests
   проверяется перед разбором. Манифест при этом публикуется только в gossip-топик — провайдер
   DHT для манифеста (§8.2, шаг 0) ещё не сделан, и обмен сегментами идёт по libp2p, а не
   BitTorrent-роем.
+- Мобильные головы `Roy.Android` и `Roy.Ios` созданы, общая сборка вынесена в `Roy.App`,
+  содержимое окна — в `Roy.Ui/Views/MainView.axaml` (на телефоне это единственный экран).
+  APK и .app на стенде не собраны: .NET SDK требует рабочую нагрузку `wasm-tools`, её
+  установка в этом окружении отклонена, а для .app нужен macOS с Xcode. Сборка мобильных
+  голов — `dotnet build Roy.Mobile.slnx`. Модули камеры для Android и iOS не сделаны:
+  звонок идёт с честно названным тестовым узором.
 - Одноразовость приглашения проверяется по записи об активации, видимой в сети: устройство,
   не получавшее эту запись, может активировать ссылку до того, как владелец её увидит.
 - Медиа реализованы частично (PoC этапа 0): конвертация фото в WebP, структурная валидация,

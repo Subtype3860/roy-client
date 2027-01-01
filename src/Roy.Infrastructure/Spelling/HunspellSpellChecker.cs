@@ -14,16 +14,30 @@ public sealed class HunspellSpellChecker : ISpellChecker
     /// <summary>Максимум подсказок на одно слово.</summary>
     public const int MaxSuggestions = 5;
 
-    private readonly string _affPath;
-    private readonly string _dicPath;
+    private string _affPath;
+    private string _dicPath;
+    private readonly string _extractDirectory;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private WordList? _list;
 
-    public HunspellSpellChecker(string dictionaryDirectory)
+    /// <summary>
+    /// Словарь рядом с программой. Если файлов нет (телефон: файлы пакета
+    /// недоступны как обычные файлы), словарь распаковывается из ресурсов сборки.
+    /// </summary>
+    /// <param name="dictionaryDirectory">Каталог со словарём; пусто — только ресурсы сборки.</param>
+    /// <param name="extractDirectory">Каталог для распаковки словаря; пусто — системный временный.</param>
+    public HunspellSpellChecker(string? dictionaryDirectory = null, string? extractDirectory = null)
     {
-        _affPath = Path.Combine(dictionaryDirectory, "ru_RU.aff");
-        _dicPath = Path.Combine(dictionaryDirectory, "ru_RU.dic");
+        _affPath = string.IsNullOrEmpty(dictionaryDirectory)
+            ? string.Empty
+            : Path.Combine(dictionaryDirectory, "ru_RU.aff");
+        _dicPath = string.IsNullOrEmpty(dictionaryDirectory)
+            ? string.Empty
+            : Path.Combine(dictionaryDirectory, "ru_RU.dic");
+        _extractDirectory = string.IsNullOrEmpty(extractDirectory)
+            ? Path.Combine(Path.GetTempPath(), "roy-spelling")
+            : extractDirectory;
     }
 
     /// <summary>Словарь загружен и проверка доступна.</summary>
@@ -47,7 +61,11 @@ public sealed class HunspellSpellChecker : ISpellChecker
 
             if (!File.Exists(_affPath) || !File.Exists(_dicPath))
             {
-                return;
+                // Файла рядом с программой нет: словарь берётся из ресурсов сборки.
+                if (!TryExtractEmbedded())
+                {
+                    return;
+                }
             }
 
             // Словарь большой: грузим в фоне, чтобы не блокировать интерфейс.
@@ -97,6 +115,55 @@ public sealed class HunspellSpellChecker : ISpellChecker
         }
 
         return issues;
+    }
+
+    /// <summary>
+    /// Распаковывает словарь из ресурсов сборки: на телефоне файлы приложения
+    /// лежат внутри пакета и недоступны как обычные файлы (§4.3, SP-01).
+    /// </summary>
+    private bool TryExtractEmbedded()
+    {
+        try
+        {
+            Directory.CreateDirectory(_extractDirectory);
+
+            var aff = Path.Combine(_extractDirectory, "ru_RU.aff");
+            var dic = Path.Combine(_extractDirectory, "ru_RU.dic");
+
+            ExtractEmbedded("ru_RU.aff", aff);
+            ExtractEmbedded("ru_RU.dic", dic);
+
+            _affPath = aff;
+            _dicPath = dic;
+            return true;
+        }
+        catch (Exception)
+        {
+            // Без словаря проверка просто не работает: интерфейс это показывает.
+            return false;
+        }
+    }
+
+    /// <summary>Достаёт файл словаря из ресурсов сборки.</summary>
+    private static void ExtractEmbedded(string fileName, string targetPath)
+    {
+        var assembly = typeof(HunspellSpellChecker).Assembly;
+        var resourceName = assembly.GetManifestResourceNames()
+            .FirstOrDefault(name => name.EndsWith("." + fileName, StringComparison.Ordinal));
+
+        if (resourceName is null)
+        {
+            throw new InvalidOperationException("Словарь " + fileName + " не найден в ресурсах сборки.");
+        }
+
+        using var source = assembly.GetManifestResourceStream(resourceName);
+        if (source is null)
+        {
+            throw new InvalidOperationException("Словарь " + fileName + " не читается из ресурсов сборки.");
+        }
+
+        using var target = File.Create(targetPath);
+        source.CopyTo(target);
     }
 
     public async Task<IReadOnlyList<string>> SuggestAsync(string word, CancellationToken cancellationToken = default)

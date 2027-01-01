@@ -14,6 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Roy.App\Roy.App.csproj" />
     <ProjectReference Include="..\Roy.Ui\Roy.Ui.csproj" />
     <ProjectReference Include="..\Roy.Application\Roy.Application.csproj" />
     <ProjectReference Include="..\Roy.Infrastructure\Roy.Infrastructure.csproj" />
