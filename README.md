@@ -76,6 +76,7 @@
 | §6.11, SP-01, CO-07, CM-06 проверка орфографии офлайн | `Roy.Core/Spelling/SpellTokenizer.cs`, `Roy.Infrastructure/Spelling/HunspellSpellChecker.cs` (Hunspell ru_RU), `Roy.Ui/Controls/SpellTextEditor.cs` — подчёркивание опечаток, подсказки и «Заменить» |
 | §5.7, MD-04…MD-06 квота хранилища и вытеснение | `Roy.Core/Media/MediaQuota.cs`, `Roy.Application/UseCases/MediaPolicyEngine.cs`, `Roy.Infrastructure/Storage/FileMediaCache.cs` |
 | §9.4, ST-01 экран «Хранилище» | `Roy.Ui/ViewModels/StorageViewModel.cs`, `Roy.Ui/Views/StorageView.axaml` (экран 05) |
+| §4.3, §6.12 CA-06, ST-01 фоновый режим: трей, автозапуск, системные уведомления | `Roy.Application/UseCases/BackgroundMode.cs`, `Roy.Platform.Desktop/WindowsTrayService.cs`, `WindowsAutoStartService.cs`, `Roy.Ui/ViewModels/BackgroundViewModel.cs`, `Roy.Ui/Views/BackgroundView.axaml` |
 | §5.9, DM-01…DM-08 личные сообщения E2EE | `Roy.Core/Messages/DirectMessage.cs`, `Roy.Application/UseCases/DirectMessaging.cs`, `Roy.Infrastructure/Crypto/SodiumDirectMessageCrypto.cs` — конверт X25519 + XChaCha20-Poly1305, подпись Ed25519, локальная очередь и статусы |
 | §9.4, DM-01, DM-05 экран «Личное сообщение» | `Roy.Ui/ViewModels/ChatViewModel.cs`, `Roy.Ui/Views/ChatView.axaml` (экран 07), `Roy.Ui/ViewModels/DirectMessageHub.cs` |
 | §5.7 фото → статичный WebP, без метаданных | `Roy.Infrastructure/Media/SkiaMediaPipeline.cs`, `Roy.Core/Media/MediaLimits.cs` |
@@ -110,7 +111,7 @@ roy-client/
 │  ├─ Roy.Platform.Desktop/      реализации для Windows, Linux, macOS
 │  ├─ Roy.Ui/                    общий Avalonia UI: экраны, тема, локализация
 │  └─ Roy.Desktop/               настольная голова — точка сборки зависимостей
-├─ tests/Roy.Core.Tests/         221 тест: канонизация, подпись, приём чужих событий, инвайты,
+├─ tests/Roy.Core.Tests/         228 тестов: канонизация, подпись, приём чужих событий, инвайты,
 │                                 комментарии, лимиты, libp2p-обмен, авторы, блокировки,
 │                                 перенос личности и QR, медиа-конвейер, профиль раздачи
 │                                 по BEP 52, торрент-рой на MonoTorrent, домен звонка,
@@ -424,6 +425,7 @@ dotnet run --project src/Roy.Desktop
 | `--screen=chat` | «Личное сообщение»: переписка с автором канала |
 | `--screen=blocked` | «Заблокированные»: скрытые каналы и авторы |
 | `--screen=player` | встроенный WebM-плеер: кадр, звук, перемотка, полноэкранный режим |
+| `--screen=background` | «Фон»: приём звонков в фоне (трей), автозапуск, ограничения платформ |
 
 ```powershell
 dotnet run --project src/Roy.Desktop -- --screen=identity
@@ -560,8 +562,9 @@ dotnet run --project tests/Roy.Core.Tests
   (отклонить / только звук / принять видео), микрофон и камера, видео собеседника, таймер,
   индикатор качества, управление звонком и журнал звонков. Медиа двустороннее: два соединения,
   по одному на направление (слоты `a` и `b`), вместо одного соединения на звонок (CA-04).
-  Не сделаны: подпись сигналов звонка Ed25519 (CA-03), STUN/TURN (CA-05), системное
-  уведомление о входящем звонке (CA-06, §4.3) — внутри приложения уведомление есть.
+  Не сделаны: подпись сигналов звонка Ed25519 (CA-03), STUN/TURN (CA-05). Системное
+  уведомление о входящем звонке сделано на ПК (трей и всплывающее сообщение Windows);
+  готовность к звонкам в фоне на Android и iOS требует голов этих платформ.
   Захват камеры на Windows сделан через Media Foundation (§4.2): Video for Windows не видит
   современные UVC-камеры. Перечисление устройств идёт в фоне, поэтому запуск приложения не
   ждёт камеру, но включение камеры при звонке ждёт перечисления (до 30 с). Если устройство

@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Avalonia.Threading;
 using Roy.Application.Abstractions;
 using Roy.Application.UseCases;
+using Roy.Platform.Abstractions;
 
 namespace Roy.Ui.ViewModels;
 
@@ -14,6 +16,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly IChannelListSource _channels;
     private readonly ICallService _calls;
     private readonly DirectMessaging _direct;
+    private readonly ITrayIcon? _tray;
 
     /// <summary>Собственный отпечаток: им отличают себя от собеседников.</summary>
     private string _ownFingerprint = string.Empty;
@@ -50,6 +53,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         MediaPipelineViewModel mediaPipeline,
         CallViewModel call,
         StorageViewModel storage,
+        BackgroundViewModel background,
         ChannelViewModel channel,
         BlockedViewModel blocked,
         ChatViewModel chat,
@@ -58,8 +62,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         SyncChannelEvents sync,
         NetworkBootstrap network,
         IChannelListSource channelList,
-        DirectMessaging direct)
+        DirectMessaging direct,
+        ITrayIcon? tray = null)
     {
+        _tray = tray;
         _bootstrap = bootstrap;
         _sync = sync;
         _network = network;
@@ -76,12 +82,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         MediaPipeline = mediaPipeline;
         Call = call;
         Storage = storage;
+        Background = background;
         Channel = channel;
         Blocked = blocked;
         Chat = chat;
         DemoPlayer = demoPlayer;
         CurrentView = feed;
+
+        if (_tray is not null)
+        {
+            _tray.OpenRequested += OnTrayOpenRequested;
+            _tray.ExitRequested += OnTrayExitRequested;
+        }
     }
+
+    /// <summary>Значок в трее: события приходят из потока трея, решение — в потоке интерфейса.</summary>
+    private void OnTrayOpenRequested() => Dispatcher.UIThread.Post(() => OpenWindowRequested?.Invoke());
+
+    /// <summary>Выход из трея: событие приходит из потока трея.</summary>
+    private void OnTrayExitRequested() => Dispatcher.UIThread.Post(() => ExitRequested?.Invoke());
 
     public FeedViewModel Feed { get; }
 
@@ -104,6 +123,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>Экран «Хранилище»: лимит кэша, занятое место и переключатели передач (ST-01, MD-11).</summary>
     public StorageViewModel Storage { get; }
 
+    /// <summary>Экран «Фон»: трей, автозапуск и ограничения (ST-01, CA-06).</summary>
+    public BackgroundViewModel Background { get; }
+
     /// <summary>Экран «Канал»: описание, авторы, новости и блокировка (экран 06, 09).</summary>
     public ChannelViewModel Channel { get; }
 
@@ -123,6 +145,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>Каналы для колонки списка в широкой раскладке.</summary>
     public ObservableCollection<ChannelNavItem> ChannelList { get; } = [];
+
+    /// <summary>Пользователь открыл приложение из трея: окно нужно показать.</summary>
+    public event Action? OpenWindowRequested;
+
+    /// <summary>Пользователь попросил завершить приложение из трея.</summary>
+    public event Action? ExitRequested;
 
     /// <summary>Первый запуск: личность, личный канал, сеть, затем лента (ID-01, AC-01).</summary>
     public async Task InitializeAsync()
@@ -151,6 +179,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         // Готовность к звонкам: подписка на входящий топик (CA-06).
         await _calls.StartAsync().ConfigureAwait(true);
+
+        // Фоновый режим: трей поднимается, только если его включил пользователь (CA-06, §4.3).
+        await Background.InitializeAsync().ConfigureAwait(true);
 
         await Feed.RefreshAsync().ConfigureAwait(true);
         await RefreshChannelListAsync().ConfigureAwait(true);
@@ -181,6 +212,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (string.Equals(StartupOptions.Screen, "blocked", StringComparison.OrdinalIgnoreCase))
         {
             await OpenBlockedAsync().ConfigureAwait(true);
+        }
+        else if (string.Equals(StartupOptions.Screen, "background", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenBackgroundAsync().ConfigureAwait(true);
         }
         else if (string.Equals(StartupOptions.Screen, "channel", StringComparison.OrdinalIgnoreCase))
         {
@@ -407,6 +442,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         await Storage.RefreshAsync().ConfigureAwait(true);
         CurrentView = Storage;
         StatusText = "Хранилище: лимит кэша, занятое место и файлы на устройстве.";
+    }
+
+    /// <summary>Экран «Фон»: трей, автозапуск и ограничения фонового режима (ST-01, CA-06).</summary>
+    [RelayCommand]
+    private async Task OpenBackgroundAsync()
+    {
+        await Background.RefreshAsync().ConfigureAwait(true);
+        CurrentView = Background;
+        StatusText = "Фон: трей, автозапуск и то, что возможно на этой платформе.";
     }
 
     /// <summary>Экран «Личность»: полный ключ в QR, резервная копия и импорт (ID-02, ID-05).</summary>

@@ -162,3 +162,73 @@ public interface IAudioPlayback
     /// <summary>Заглушает вывод: пакеты принимаются, но не звучат.</summary>
     void SetMuted(bool muted);
 }
+
+/// <summary>Вид системного уведомления (ST-02).</summary>
+public enum SystemNotificationKind
+{
+    /// <summary>Обычное сообщение приложения.</summary>
+    Information,
+
+    /// <summary>Входящий звонок.</summary>
+    IncomingCall,
+
+    /// <summary>Пропущенный звонок.</summary>
+    MissedCall,
+
+    /// <summary>Фоновая операция: раздача, загрузка, готовность к звонкам.</summary>
+    Background,
+}
+
+/// <summary>Системное уведомление: заголовок, текст и вид (ST-02).</summary>
+public sealed record SystemNotification(string Title, string Text, SystemNotificationKind Kind);
+
+/// <summary>
+/// Системные уведомления (ST-02): входящие звонки, сообщения и фоновые операции.
+/// Показываются только там, где платформа это допускает: push-уведомлений в 1.0 нет.
+/// </summary>
+public interface ISystemNotifier
+{
+    /// <summary>Поддерживаются ли системные уведомления на этой платформе.</summary>
+    bool IsSupported { get; }
+
+    /// <summary>Показывает уведомление в центре уведомлений системы.</summary>
+    void Show(SystemNotification notification);
+}
+
+/// <summary>
+/// Значок в системном трее (CA-06, §4.3): включается пользователем явно,
+/// автозапуск после перезагрузки выключен по умолчанию.
+/// </summary>
+public interface ITrayIcon
+{
+    /// <summary>Поддерживается ли трей на этой платформе.</summary>
+    bool IsSupported { get; }
+
+    /// <summary>Значок показан: приложение может жить без окна.</summary>
+    bool IsVisible { get; }
+
+    /// <summary>Показывает значок с подсказкой.</summary>
+    void Show(string tooltip);
+
+    /// <summary>Убирает значок: приложение работает, только пока открыто окно.</summary>
+    void Hide();
+
+    /// <summary>Пользователь открыл приложение из трея.</summary>
+    event Action? OpenRequested;
+
+    /// <summary>Пользователь попросил завершить приложение.</summary>
+    event Action? ExitRequested;
+}
+
+/// <summary>Автозапуск приложения при входе в систему (§4.3, Q-09).</summary>
+public interface IAutoStartService
+{
+    /// <summary>Поддерживается ли автозапуск на этой платформе.</summary>
+    bool IsSupported { get; }
+
+    /// <summary>Включён ли автозапуск сейчас.</summary>
+    bool IsEnabled { get; }
+
+    /// <summary>Включает или выключает автозапуск.</summary>
+    void SetEnabled(bool enabled);
+}

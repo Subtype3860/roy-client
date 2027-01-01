@@ -722,7 +722,15 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         if ((_session.State is CallState.OutgoingRinging or CallState.IncomingRinging)
             && DateTimeOffset.UtcNow - _startedAt > TimeSpan.FromSeconds(RingTimeoutSeconds))
         {
-            _session.Fail();
+            if (_session.State == CallState.IncomingRinging)
+            {
+                // Неответный входящий вызов — пропущенный звонок (CA-06, §5.10).
+                _session.Miss();
+            }
+            else
+            {
+                _session.Fail();
+            }
 
             if (!_outgoing)
             {

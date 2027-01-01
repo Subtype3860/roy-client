@@ -102,6 +102,31 @@ internal static class CompositionRoot
             () => DemoImageFactory.CreateSamplePng());
         var storageView = new StorageViewModel(mediaPolicy, mediaCache);
 
+        // Трей и системные уведомления (CA-06, ST-02, §4.3): на Windows значок
+        // в трее и всплывающие сообщения, на других платформах — честная заглушка.
+        ITrayIcon tray;
+        ISystemNotifier notifier;
+
+        if (OperatingSystem.IsWindows())
+        {
+            var windowsTray = new WindowsTrayService();
+            tray = windowsTray;
+            notifier = windowsTray;
+        }
+        else
+        {
+            var emptyTray = new NullTrayService();
+            tray = emptyTray;
+            notifier = emptyTray;
+        }
+
+        // Фоновый режим: трей и автозапуск включаются только по явному действию
+        // пользователя, по умолчанию выключены (CA-06, Q-09).
+        var backgroundRunner = new DesktopBackgroundRunner(tray);
+        var autoStart = new WindowsAutoStartService();
+        var backgroundMode = new BackgroundMode(store, backgroundRunner, autoStart);
+        var backgroundView = new BackgroundViewModel(backgroundMode);
+
         // Экраны «Канал» (06) и «Заблокированные» (10) по макетам design/.
         var channelView = new ChannelViewModel(
             store,
@@ -145,7 +170,7 @@ internal static class CompositionRoot
             speaker,
             tracePath: Roy.Ui.StartupOptions.CallTracePath,
             ice: ice);
-        var callView = new CallViewModel(calls, store, store, camera, microphone);
+        var callView = new CallViewModel(calls, store, store, camera, microphone, notifier);
 
         // Встроенный WebM-плеер ленты (§5.8, PL-01): свой декодер VP9 и Opus,
         // звук выводится на устройство, внешний плеер не открывается.
@@ -195,6 +220,7 @@ internal static class CompositionRoot
             mediaPipelineView,
             callView,
             storageView,
+            backgroundView,
             channelView,
             blockedView,
             chatView,
@@ -203,7 +229,8 @@ internal static class CompositionRoot
             sync,
             network,
             new DesktopChannelListSource(store),
-            directMessaging);
+            directMessaging,
+            tray);
         return shell;
     }
 

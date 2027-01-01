@@ -48,6 +48,8 @@
                             HorizontalContentAlignment="Left" MinHeight="40" />
                     <Button Content="Хранилище" Command="{Binding OpenStorageCommand}" HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left" MinHeight="40" />
+                    <Button Content="Фон" Command="{Binding OpenBackgroundCommand}" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left" MinHeight="40" />
                     <Button Content="Звонок" Command="{Binding OpenCallCommand}" HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left" MinHeight="40" />
                     <Button Content="{StaticResource NewPost}" Command="{Binding NewPostCommand}"
@@ -82,7 +84,7 @@
 
         <Border Grid.Row="3" Background="{StaticResource CardBrush}" Padding="8,6"
                 IsVisible="{Binding ShowBottomNavigation}">
-            <Grid ColumnDefinitions="*,*,*,*,*,*">
+            <Grid ColumnDefinitions="*,*,*,*,*,*,*">
                 <Button Grid.Column="0" Content="Лента" Command="{Binding BackToFeedCommand}"
                         HorizontalAlignment="Stretch" MinHeight="44" />
                 <Button Grid.Column="1" Content="Каналы" Command="{Binding OpenChannelsCommand}"
@@ -94,6 +96,8 @@
                 <Button Grid.Column="4" Content="Медиа" Command="{Binding OpenMediaPipelineCommand}"
                         HorizontalAlignment="Stretch" MinHeight="44" />
                 <Button Grid.Column="5" Content="Хранилище" Command="{Binding OpenStorageCommand}"
+                        HorizontalAlignment="Stretch" MinHeight="44" />
+                <Button Grid.Column="6" Content="Фон" Command="{Binding OpenBackgroundCommand}"
                         HorizontalAlignment="Stretch" MinHeight="44" />
             </Grid>
         </Border>

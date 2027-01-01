@@ -28,6 +28,7 @@ public sealed partial class CallViewModel : ViewModelBase, IDisposable
     private readonly ICallService _calls;
     private readonly IPeerDirectory _peers;
     private readonly ICallHistoryStore _history;
+    private readonly ISystemNotifier? _notifier;
 
     private long _lastRemoteRenderTicks;
     private long _lastLocalRenderTicks;
@@ -38,13 +39,15 @@ public sealed partial class CallViewModel : ViewModelBase, IDisposable
         IPeerDirectory peers,
         ICallHistoryStore history,
         ICameraCapture? camera = null,
-        IMicrophoneCapture? microphone = null)
+        IMicrophoneCapture? microphone = null,
+        ISystemNotifier? notifier = null)
     {
         _calls = calls;
         _peers = peers;
         _history = history;
         Camera = camera;
         Microphone = microphone;
+        _notifier = notifier;
 
         _calls.StatusChanged += OnCallStatusChanged;
         _calls.RemoteVideoReceived += OnRemoteVideo;
@@ -410,6 +413,12 @@ public sealed partial class CallViewModel : ViewModelBase, IDisposable
         {
             IncomingCall = request;
             OnPropertyChanged(nameof(HasIncomingCall));
+
+            // Системное уведомление: звонок может прийти, пока окно свёрнуто (ST-02, CA-06).
+            _notifier?.Show(new SystemNotification(
+                "Входящий звонок",
+                request.PeerName + " звонит",
+                SystemNotificationKind.IncomingCall));
 
             // Режим демонстрации: входящий вызов принимается сразу.
             if (AutoAccept)
