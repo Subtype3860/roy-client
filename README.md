@@ -80,6 +80,7 @@
 | §9.4, DM-01, DM-05 экран «Личное сообщение» | `Roy.Ui/ViewModels/ChatViewModel.cs`, `Roy.Ui/Views/ChatView.axaml` (экран 07), `Roy.Ui/ViewModels/DirectMessageHub.cs` |
 | §5.7 фото → статичный WebP, без метаданных | `Roy.Infrastructure/Media/SkiaMediaPipeline.cs`, `Roy.Core/Media/MediaLimits.cs` |
 | §5.8 структурная валидация WebP/WebM | `Roy.Core/Media/MediaValidator.cs` (собственный разбор RIFF и EBML) |
+| §5.8, PL-01…PL-04 встроенный WebM-плеер: свой контейнер и свой декодер | `Roy.Core/Media/WebmDemuxer.cs`, `Roy.Application/UseCases/WebmPlayer.cs`, `Roy.Infrastructure/Media/Vp9VideoDecoder.cs`, `OpusAudioDecoder.cs`, `Roy.Ui/ViewModels/WebmPlayerViewModel.cs`, `Roy.Ui/Views/WebmPlayerView.axaml` — без системного плеера, браузера и WebView |
 | §4.4, AC-03 проверка целостности: куски и корневой хеш | `Roy.Core/Media/MediaPieceHasher.cs`, `TorrentMetainfoBuilder.cs` (BEP 52) |
 | §4.2 профиль раздачи: BitTorrent v2 (BEP 52) | `Roy.Core/Media/TorrentMetainfoBuilder.cs`, `tests/Roy.Core.Tests/TorrentV2PoCTests.cs` — эталон MonoTorrent 3.0.2 |
 | §4.2 PoC торрент-движка: v2, DHT, PEX, LSD, проверка кусков | `tests/Roy.Core.Tests/TorrentSwarmPoCTests.cs` — два узла MonoTorrent, наше метаинфо, передача и проверка |
@@ -109,7 +110,7 @@ roy-client/
 │  ├─ Roy.Platform.Desktop/      реализации для Windows, Linux, macOS
 │  ├─ Roy.Ui/                    общий Avalonia UI: экраны, тема, локализация
 │  └─ Roy.Desktop/               настольная голова — точка сборки зависимостей
-├─ tests/Roy.Core.Tests/         165 тестов: канонизация, подпись, приём чужих событий, инвайты,
+├─ tests/Roy.Core.Tests/         221 тест: канонизация, подпись, приём чужих событий, инвайты,
 │                                 комментарии, лимиты, libp2p-обмен, авторы, блокировки,
 │                                 перенос личности и QR, медиа-конвейер, профиль раздачи
 │                                 по BEP 52, торрент-рой на MonoTorrent, домен звонка,
@@ -422,6 +423,7 @@ dotnet run --project src/Roy.Desktop
 | `--screen=channel` | «Канал»: описание, авторы, последние новости, лист блокировки |
 | `--screen=chat` | «Личное сообщение»: переписка с автором канала |
 | `--screen=blocked` | «Заблокированные»: скрытые каналы и авторы |
+| `--screen=player` | встроенный WebM-плеер: кадр, звук, перемотка, полноэкранный режим |
 
 ```powershell
 dotnet run --project src/Roy.Desktop -- --screen=identity
@@ -548,10 +550,12 @@ dotnet run --project tests/Roy.Core.Tests
   не получавшее эту запись, может активировать ссылку до того, как владелец её увидит.
 - Медиа реализованы частично (PoC этапа 0): конвертация фото в WebP, структурная валидация,
   проверка целостности и раздача по P2P через libp2p; конвертация видео в WebM (VP9 + Opus)
-  сделана в конвейере звонка. Не сделаны: публикация видео в ленту, BitTorrent-рой как
-  канал раздачи, автоскачивание, квота и вытеснение, встроенный плеер и системный picker
-  файлов (платформенные головы).
-- Личные сообщения не реализованы: схема конвертов есть, доставка — этап 3.
+  сделана в конвейере звонка; квота хранилища с вытеснением и встроенный WebM-плеер готовы.
+  Не сделаны: публикация видео в ленту с раздачей по BitTorrent-рою, автоскачивание,
+  системный picker файлов (платформенные головы).
+- Личные сообщения работают для переписки с автором канала: конверт X25519 + XChaCha20-Poly1305,
+  подпись Ed25519, локальная очередь и статусы доставки. Не сделаны: выбор любого автора
+  из сети (сейчас — только авторы канала) и вложения в личных сообщениях.
 - Звонки: продуктовый сценарий 1:1 в интерфейсе готов — выбор собеседника, входящий вызов
   (отклонить / только звук / принять видео), микрофон и камера, видео собеседника, таймер,
   индикатор качества, управление звонком и журнал звонков. Медиа двустороннее: два соединения,

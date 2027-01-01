@@ -29,6 +29,7 @@
                                         <TextBlock Text="{Binding TimeLabel}" Classes="muted" VerticalAlignment="Center" />
                                     </StackPanel>
                                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="15" LineHeight="22" />
+                                    <ContentControl Content="{Binding Player}" IsVisible="{Binding HasPlayer}" />
                                     <StackPanel Orientation="Horizontal" Spacing="10">
                                         <Button Content="{Binding CommentLabel}"
                                                 Command="{Binding $parent[ItemsControl].DataContext.OpenCommentsCommand}"

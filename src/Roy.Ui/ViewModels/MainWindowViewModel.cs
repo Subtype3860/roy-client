@@ -53,6 +53,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ChannelViewModel channel,
         BlockedViewModel blocked,
         ChatViewModel chat,
+        WebmPlayerViewModel demoPlayer,
         ICallService calls,
         SyncChannelEvents sync,
         NetworkBootstrap network,
@@ -78,6 +79,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Channel = channel;
         Blocked = blocked;
         Chat = chat;
+        DemoPlayer = demoPlayer;
         CurrentView = feed;
     }
 
@@ -110,6 +112,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>Экран «Личное сообщение»: переписка с автором канала (экран 07, DM-01).</summary>
     public ChatViewModel Chat { get; }
+
+    /// <summary>Демонстрационный ролик встроенного плеера (--screen=player).</summary>
+    public WebmPlayerViewModel DemoPlayer { get; }
 
     /// <summary>Подпись кнопки синхронизации: в компактной раскладке — коротко (§9.6).</summary>
     public string SyncButtonLabel => ShowNavigation ? "Синхронизация" : "⟳";
@@ -184,6 +189,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (string.Equals(StartupOptions.Screen, "chat", StringComparison.OrdinalIgnoreCase))
         {
             await OpenChatDemoAsync().ConfigureAwait(true);
+        }
+        else if (string.Equals(StartupOptions.Screen, "player", StringComparison.OrdinalIgnoreCase))
+        {
+            await DemoPlayer.InitializeAsync().ConfigureAwait(true);
+            CurrentView = DemoPlayer;
+
+            // Демонстрация сразу показывает кадр: воспроизведение включается само.
+            DemoPlayer.TogglePlayPauseCommand.Execute(null);
+            StatusText = "Встроенный WebM-плеер: свой разбор контейнера и свой декодер (PL-01).";
         }
         else if (string.Equals(StartupOptions.Screen, "compose", StringComparison.OrdinalIgnoreCase))
         {

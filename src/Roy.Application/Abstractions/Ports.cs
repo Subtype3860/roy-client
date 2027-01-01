@@ -164,6 +164,12 @@ public interface IMediaCache
     byte[]? LoadFile(string mediaId);
 
     /// <summary>
+    /// Путь к собранному файлу в локальном кэше; null — файла ещё нет.
+    /// Нужен встроенному плееру: он читает файл прямо с диска (PL-01, PL-02).
+    /// </summary>
+    string? FilePath(string mediaId);
+
+    /// <summary>
     /// Регистрирует или обновляет запись кэша: вид медиа, полный объём и полученный объём.
     /// Это основа статистики «Хранилища» (MD-11) и порядка вытеснения (MD-05).
     /// </summary>
@@ -345,3 +351,47 @@ public interface INetworkSyncTransport : ISyncTransport
 
 /// <summary>Событие, принятое из сети: подпись и момент первого получения (§5.4).</summary>
 public sealed record InboundEvent(SignedEvent Event, DateTimeOffset ReceivedAt);
+
+/// <summary>
+/// Декодированный кадр видео: BGRA, готов к отрисовке (PL-03).
+/// </summary>
+public sealed record DecodedVideoFrame(int Width, int Height, byte[] Bgra);
+
+/// <summary>
+/// Встроенный декодер кадров видео (PL-01): свой декодер внутри приложения,
+/// без внешнего плеера, браузера и WebView.
+/// </summary>
+public interface IVideoFrameDecoder
+{
+    /// <summary>Поддерживается ли кодек: публикации используют VP9 (§5.7).</summary>
+    bool Supports(string codec);
+
+    /// <summary>Декодирует кадр в изображения.</summary>
+    IReadOnlyList<DecodedVideoFrame> Decode(byte[] frame, int width, int height);
+}
+
+/// <summary>
+/// Встроенный декодер звука Opus (PL-03): пакет превращается в PCM 48 кГц, стерео.
+/// </summary>
+public interface IAudioPacketDecoder
+{
+    /// <summary>Декодирует пакет Opus; при ошибке возвращает пустой массив.</summary>
+    short[] Decode(byte[] packet, int sampleRate, int channels);
+}
+
+/// <summary>
+/// Источник файла для встроенного плеера (PL-02): локальный кэш раздачи P2P.
+/// Файл может быть неполным — тогда плеер ждёт недостающие куски.
+/// </summary>
+public interface IMediaPlaybackSource
+{
+    /// <summary>Сколько байт файла уже есть на устройстве.</summary>
+    long AvailableBytes { get; }
+
+    /// <summary>Полный объём файла; 0 — неизвестен, файл ещё качается.</summary>
+    long TotalBytes { get; }
+
+    /// <summary>Читает фрагмент файла из кэша.</summary>
+    byte[] Read(long offset, int length);
+}
+

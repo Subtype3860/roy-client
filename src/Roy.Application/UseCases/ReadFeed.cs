@@ -1,7 +1,9 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Roy.Application.Abstractions;
 using Roy.Application.Feed;
 using Roy.Core.Channels;
+using Roy.Core.Media;
 using Roy.Core.Protocol;
 
 namespace Roy.Application.UseCases;
@@ -98,7 +100,8 @@ public sealed class ReadFeed
                     createdAt,
                     effective,
                     suspicious,
-                    CommentCount: commentCounts.GetValueOrDefault(stored.Event.Id)));
+                    CommentCount: commentCounts.GetValueOrDefault(stored.Event.Id),
+                    Media: ReadAttachments(stored.Event.Payload)));
             }
         }
 
@@ -106,5 +109,34 @@ public sealed class ReadFeed
             .OrderByDescending(i => i.EffectiveCreatedAt)
             .ThenByDescending(i => i.EventId, StringComparer.Ordinal)
             .ToList();
+    }
+
+    /// <summary>
+    /// Вложения поста из подписанного события: фото и видео. Разбор идёт
+    /// до показа в ленте, чтобы встроенный плеер получил проверенное описание (FE-02).
+    /// </summary>
+    private static IReadOnlyList<MediaAttachment> ReadAttachments(JsonObject payload)
+    {
+        if (payload["media"] is not JsonArray array)
+        {
+            return [];
+        }
+
+        var attachments = new List<MediaAttachment>();
+        foreach (var node in array)
+        {
+            if (node is not JsonObject item)
+            {
+                continue;
+            }
+
+            var attachment = MediaAttachment.FromJson(item);
+            if (attachment is not null)
+            {
+                attachments.Add(attachment);
+            }
+        }
+
+        return attachments;
     }
 }

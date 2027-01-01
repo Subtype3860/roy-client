@@ -91,6 +91,16 @@ public sealed class FileMediaCache : IMediaCache
         }
     }
 
+    /// <summary>Путь к собранному файлу; null — файла ещё нет (PL-01).</summary>
+    public string? FilePath(string mediaId)
+    {
+        lock (_gate)
+        {
+            var path = Path.Combine(_root, Sanitize(mediaId), "file.bin");
+            return File.Exists(path) ? path : null;
+        }
+    }
+
     public void Track(string mediaId, MediaKind kind, long totalBytes, long receivedBytes, string channelId = "")
     {
         lock (_gate)

@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roy.Ui.Views.WebmPlayerView">
+
+    <Border Classes="card" Padding="0">
+        <Grid RowDefinitions="Auto,Auto,Auto">
+
+            <Border Grid.Row="0" Background="#1B211C" MinHeight="200">
+                <Panel>
+                    <Image Source="{Binding Frame}" Stretch="Uniform" />
+
+                    <TextBlock Text="{Binding StatusMessage}"
+                               Foreground="#E8E2D4" FontSize="13" TextWrapping="Wrap"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               MaxWidth="420" TextAlignment="Center"
+                               IsVisible="{Binding HasStatus}" />
+                </Panel>
+            </Border>
+
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8" Margin="12,10,12,4">
+                <Button Grid.Column="0" Content="{Binding PlayLabel}" Command="{Binding TogglePlayPauseCommand}"
+                        MinWidth="44" MinHeight="34" />
+
+                <Slider Grid.Column="1" x:Name="SeekSlider"
+                        Minimum="0" Maximum="1000" Value="{Binding SeekPosition, Mode=TwoWay}"
+                        VerticalAlignment="Center" />
+
+                <TextBlock Grid.Column="2" Text="{Binding TimeLabel}" Classes="muted" FontSize="12"
+                           VerticalAlignment="Center" />
+
+                <Button Grid.Column="3" Content="{Binding MuteLabel}" Command="{Binding ToggleMuteCommand}"
+                        MinHeight="34" />
+
+                <Button Grid.Column="4" Content="⛶" Command="{Binding ToggleFullScreenCommand}"
+                        MinWidth="44" MinHeight="34" ToolTip.Tip="Полноэкранный режим" />
+            </Grid>
+
+            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="12,0,12,10">
+                <TextBlock Grid.Column="0" Text="Громкость" Classes="muted" FontSize="12"
+                           VerticalAlignment="Center" />
+                <Slider Grid.Column="1" Minimum="0" Maximum="1" Value="{Binding Volume, Mode=TwoWay}"
+                        VerticalAlignment="Center" />
+            </Grid>
+
+        </Grid>
+    </Border>
+</UserControl>

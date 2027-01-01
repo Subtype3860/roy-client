@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Roy.Application.Feed;
 using Roy.Application.UseCases;
 using Roy.Core.Identity;
+using Roy.Core.Media;
 using Roy.Core.Protocol;
 
 namespace Roy.Ui.ViewModels;
@@ -12,6 +13,7 @@ public sealed partial class FeedViewModel : ViewModelBase
 {
     private readonly ReadFeed _readFeed;
     private readonly Func<string, string, string, Task>? _openComments;
+    private readonly Func<MediaAttachment, WebmPlayerViewModel>? _playerFactory;
 
     [ObservableProperty]
     private bool _isEmpty = true;
@@ -23,10 +25,14 @@ public sealed partial class FeedViewModel : ViewModelBase
     [ObservableProperty]
     private string? _channelFilter;
 
-    public FeedViewModel(ReadFeed readFeed, Func<string, string, string, Task>? openComments = null)
+    public FeedViewModel(
+        ReadFeed readFeed,
+        Func<string, string, string, Task>? openComments = null,
+        Func<MediaAttachment, WebmPlayerViewModel>? playerFactory = null)
     {
         _readFeed = readFeed;
         _openComments = openComments;
+        _playerFactory = playerFactory;
     }
 
     public ObservableCollection<PostItem> Items { get; } = [];
@@ -47,7 +53,18 @@ public sealed partial class FeedViewModel : ViewModelBase
 
         foreach (var item in feed)
         {
-            Items.Add(PostItem.From(item));
+            var post = PostItem.From(item);
+
+            // Встроенный плеер для видео: внешний плеер не открывается (PL-01).
+            var video = item.Video;
+            if (video is not null && _playerFactory is not null)
+            {
+                var player = _playerFactory(video);
+                post.Player = player;
+                await player.InitializeAsync().ConfigureAwait(true);
+            }
+
+            Items.Add(post);
         }
 
         IsEmpty = Items.Count == 0;
@@ -96,6 +113,12 @@ public sealed class PostItem
     public required string AccentColor { get; init; }
 
     public required int CommentCount { get; init; }
+
+    /// <summary>Встроенный плеер видео (PL-01); null — видео в посте нет.</summary>
+    public WebmPlayerViewModel? Player { get; set; }
+
+    /// <summary>Показывается ли плеер в карточке поста.</summary>
+    public bool HasPlayer => Player is not null;
 
     public string CommentLabel => CommentCount == 0 ? "Комментарии" : CommentCount.ToString();
 

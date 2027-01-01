@@ -147,13 +147,36 @@ internal static class CompositionRoot
             ice: ice);
         var callView = new CallViewModel(calls, store, store, camera, microphone);
 
+        // Встроенный WebM-плеер ленты (§5.8, PL-01): свой декодер VP9 и Opus,
+        // звук выводится на устройство, внешний плеер не открывается.
+        var playerSource = new DesktopWebmPlayerSource(
+            mediaCache,
+            new Vp9VideoDecoder(),
+            new OpusAudioDecoder(),
+            CreateSpeaker(),
+            clock);
+
+        // Демонстрационный ролик для встроенного плеера (--screen=player).
+        var demoMediaId = "demo-player";
+        mediaCache.SaveFile(demoMediaId, DemoVideoFactory.CreateSampleWebm());
+        var demoPlayer = new WebmPlayerViewModel(
+            new WebmPlayer(new Vp9VideoDecoder(), clock, new OpusAudioDecoder(), CreateSpeaker()),
+            () =>
+            {
+                var path = mediaCache.FilePath(demoMediaId);
+                return path is null ? null : new FileMediaPlaybackSource(path);
+            },
+            verified: true,
+            title: "Демонстрационный ролик");
+
         var feedViewModel = new FeedViewModel(
             feed,
             async (channelId, postId, postText) =>
             {
                 await comments.OpenAsync(channelId, postId, postText).ConfigureAwait(true);
                 shell?.ShowComments();
-            });
+            },
+            playerSource.Create);
 
         var composeViewModel = new ComposeViewModel(
             publish,
@@ -175,6 +198,7 @@ internal static class CompositionRoot
             channelView,
             blockedView,
             chatView,
+            demoPlayer,
             calls,
             sync,
             network,
