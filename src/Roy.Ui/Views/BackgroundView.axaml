@@ -42,6 +42,15 @@
 
                 <Border Classes="card">
                     <StackPanel Spacing="8">
+                        <TextBlock Text="Передачи файлов" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding TransferNotice}" FontSize="13" TextWrapping="Wrap" />
+                        <TextBlock Text="Условия сети и питания задаются в разделе «Хранилище»: «Только по Wi‑Fi» и «Раздавать на зарядке»."
+                                   Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
                         <TextBlock Text="Что возможно на этой платформе" FontWeight="SemiBold" FontSize="15" />
                         <TextBlock Text="{Binding LimitsText}" FontSize="13" TextWrapping="Wrap" />
                     </StackPanel>

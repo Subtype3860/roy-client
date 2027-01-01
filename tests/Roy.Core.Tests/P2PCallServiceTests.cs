@@ -229,11 +229,26 @@ public sealed class P2PCallServiceTests : IDisposable
             countAtStart = statuses.Count;
         }
 
-        // Ждём ещё три секунды разговора: статус должен прийти снова.
-        await Task.Delay(3000, ct);
+        // Ждём следующего обновления статуса: таймер звонка идёт раз в секунду,
+        // но под нагрузкой машины интервал может растянуться — ждём с запасом.
+        var statusDeadline = DateTime.UtcNow.AddSeconds(30);
+        int countAfter;
+        while (DateTime.UtcNow < statusDeadline)
+        {
+            lock (statuses)
+            {
+                countAfter = statuses.Count;
+            }
+
+            if (countAfter > countAtStart)
+            {
+                break;
+            }
+
+            await Task.Delay(200, ct);
+        }
 
         CallUiStatus last;
-        int countAfter;
         lock (statuses)
         {
             last = statuses[^1];

@@ -13,7 +13,7 @@ public sealed partial class FeedViewModel : ViewModelBase
 {
     private readonly ReadFeed _readFeed;
     private readonly Func<string, string, string, bool, Task>? _openComments;
-    private readonly Func<MediaAttachment, WebmPlayerViewModel>? _playerFactory;
+    private readonly Func<MediaAttachment, string, WebmPlayerViewModel>? _playerFactory;
 
     [ObservableProperty]
     private bool _isEmpty = true;
@@ -28,7 +28,7 @@ public sealed partial class FeedViewModel : ViewModelBase
     public FeedViewModel(
         ReadFeed readFeed,
         Func<string, string, string, bool, Task>? openComments = null,
-        Func<MediaAttachment, WebmPlayerViewModel>? playerFactory = null)
+        Func<MediaAttachment, string, WebmPlayerViewModel>? playerFactory = null)
     {
         _readFeed = readFeed;
         _openComments = openComments;
@@ -59,7 +59,7 @@ public sealed partial class FeedViewModel : ViewModelBase
             var video = item.Video;
             if (video is not null && _playerFactory is not null)
             {
-                var player = _playerFactory(video);
+                var player = _playerFactory(video, item.ChannelId);
                 post.Player = player;
                 await player.InitializeAsync().ConfigureAwait(true);
             }

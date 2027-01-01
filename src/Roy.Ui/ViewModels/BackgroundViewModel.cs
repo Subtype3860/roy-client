@@ -12,12 +12,21 @@ namespace Roy.Ui.ViewModels;
 public sealed partial class BackgroundViewModel : ViewModelBase
 {
     private readonly BackgroundMode _mode;
+    private readonly MediaPolicyEngine? _policy;
     private bool _applying;
 
-    public BackgroundViewModel(BackgroundMode mode)
+    public BackgroundViewModel(BackgroundMode mode, MediaPolicyEngine? policy = null)
     {
         _mode = mode;
+        _policy = policy;
     }
+
+    /// <summary>
+    /// Состояние передач по условиям сети и питания (MD-06, ST-03): приложение
+    /// показывает, раздаёт оно сейчас или ждёт сеть и зарядку.
+    /// </summary>
+    [ObservableProperty]
+    private string _transferNotice = string.Empty;
 
     /// <summary>Фоновый режим включён: приложение остаётся в трее.</summary>
     [ObservableProperty]
@@ -81,6 +90,13 @@ public sealed partial class BackgroundViewModel : ViewModelBase
         StatusText = _mode.IsEnabled
             ? "Фоновый режим включён: приложение работает в трее."
             : "Фоновый режим выключен: закрытие окна завершает приложение.";
+
+        var blockReason = _policy is null
+            ? null
+            : await _policy.GetTransferBlockReasonAsync().ConfigureAwait(true);
+
+        TransferNotice = blockReason
+            ?? "Передачи разрешены: сеть безлимитная, питание от сети. Файлы раздаются пирам.";
     }
 
     /// <summary>

@@ -86,7 +86,7 @@ public static class AppComposition
         // Обложка канала: отдельное событие channel.cover (§5.11, экран 06).
         var publishCover = new PublishChannelCover(store, vault, signer, clock, mediaConverter, mediaExchange);
 
-        var sync = new SyncChannelEvents(store, transport, signer, clock, transport, new JournalSegments(store, signer), publishManifest, mediaExchange);
+        var sync = new SyncChannelEvents(store, transport, signer, clock, transport, new JournalSegments(store, signer), publishManifest, mediaExchange, mediaPolicy);
         var network = new NetworkBootstrap(transport, store, publishManifest, sync);
         var manageAuthors = new ManageAuthors(store, vault, signer, clock, transport, blocks);
         var createAuthorInvite = new CreateAuthorInvite(store, vault, signer, clock, transport);
@@ -173,7 +173,8 @@ public static class AppComposition
             new Vp9VideoDecoder(),
             new OpusAudioDecoder(),
             services.Speaker,
-            clock);
+            clock,
+            mediaExchange);
 
         // Демонстрационный ролик для встроенного плеера (--screen=player).
         var demoMediaId = "demo-player";
@@ -216,7 +217,7 @@ public static class AppComposition
             mediaPipelineView,
             callView,
             storageView,
-            new BackgroundViewModel(new BackgroundMode(store, services.BackgroundRunner, services.AutoStart)),
+            new BackgroundViewModel(new BackgroundMode(store, services.BackgroundRunner, services.AutoStart), mediaPolicy),
             channelView,
             blockedView,
             chatView,

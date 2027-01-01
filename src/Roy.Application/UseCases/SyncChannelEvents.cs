@@ -24,6 +24,7 @@ public sealed class SyncChannelEvents
     private readonly JournalSegments? _segments;
     private readonly PublishManifest? _publishManifest;
     private readonly MediaExchange? _media;
+    private readonly MediaPolicyEngine? _policy;
 
     /// <summary>
     /// Время последнего поиска указателей по каналу: поиск в DHT идёт не каждый
@@ -51,7 +52,8 @@ public sealed class SyncChannelEvents
         INetworkSyncTransport? network = null,
         JournalSegments? segments = null,
         PublishManifest? publishManifest = null,
-        MediaExchange? media = null)
+        MediaExchange? media = null,
+        MediaPolicyEngine? policy = null)
     {
         _store = store;
         _transport = transport;
@@ -61,6 +63,7 @@ public sealed class SyncChannelEvents
         _segments = segments;
         _publishManifest = publishManifest;
         _media = media;
+        _policy = policy;
     }
 
     /// <summary>Забирает события из транспорта, проверяет и сохраняет допустимые.</summary>
@@ -694,6 +697,17 @@ public sealed class SyncChannelEvents
         _ = Task.Run(
             async () =>
             {
+                // Автозагрузка выключена: файл скачивается только по запросу
+                // пользователя, когда он открывает видео (MD-03, MD-06).
+                if (_policy is not null)
+                {
+                    var settings = await _policy.GetSettingsAsync(cancellationToken).ConfigureAwait(false);
+                    if (!settings.AutoDownload)
+                    {
+                        return;
+                    }
+                }
+
                 foreach (var attachment in attachments)
                 {
                     try

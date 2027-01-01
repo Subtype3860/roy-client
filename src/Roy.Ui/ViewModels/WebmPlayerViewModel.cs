@@ -23,6 +23,8 @@ public sealed partial class WebmPlayerViewModel : ViewModelBase, IDisposable
 
     private IMediaPlaybackSource? _source;
     private DispatcherTimer? _timer;
+    private DispatcherTimer? _retryTimer;
+    private int _retrySeconds;
 
     /// <summary>Причина отказа, если кадр показать не удалось.</summary>
     private string? _error;
@@ -91,7 +93,9 @@ public sealed partial class WebmPlayerViewModel : ViewModelBase, IDisposable
         var source = _sourceFactory();
         if (source is null)
         {
+            // Файла ещё нет: ждём докачивания и повторяем попытку открыть его (PL-02).
             SetStatus("Файл ещё не скачан: видео появится после загрузки по P2P.");
+            StartRetry();
             return;
         }
 
@@ -104,6 +108,65 @@ public sealed partial class WebmPlayerViewModel : ViewModelBase, IDisposable
         }
 
         // Файл открыт: прежняя ошибка больше не мешает.
+        _error = null;
+        ApplyStatus(string.Empty);
+    }
+
+    /// <summary>Сколько ждать файл перед отказом, секунды.</summary>
+    private const int RetryLimitSeconds = 60;
+
+    /// <summary>Повторная попытка открыть файл: он приходит по P2P (PL-02).</summary>
+    private void StartRetry()
+    {
+        _retryTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _retryTimer.Tick -= OnRetryTick;
+        _retryTimer.Tick += OnRetryTick;
+        _retryTimer.Start();
+    }
+
+    /// <summary>Останавливает ожидание файла.</summary>
+    private void StopRetry()
+    {
+        _retryTimer?.Stop();
+    }
+
+    private void OnRetryTick(object? sender, EventArgs e) => _ = RetryTickAsync();
+
+    /// <summary>
+    /// Файл мог уже прийти: открываем его и снимаем ожидание. Если файл не
+    /// пришёл за минуту, показываем честную причину и ждём следующей попытки.
+    /// </summary>
+    private async Task RetryTickAsync()
+    {
+        if (_source is not null)
+        {
+            StopRetry();
+            return;
+        }
+
+        _retrySeconds++;
+        if (_retrySeconds > RetryLimitSeconds)
+        {
+            StopRetry();
+            SetError("Файл не скачан: проверьте сеть и условия передач в разделе «Хранилище».");
+            return;
+        }
+
+        var source = _sourceFactory();
+        if (source is null)
+        {
+            return;
+        }
+
+        _source = source;
+        StopRetry();
+
+        if (!await _player.OpenAsync(source, _verified).ConfigureAwait(true))
+        {
+            SetError(_player.ErrorMessage ?? "Файл нельзя показать.");
+            return;
+        }
+
         _error = null;
         ApplyStatus(string.Empty);
     }
@@ -268,6 +331,9 @@ public sealed partial class WebmPlayerViewModel : ViewModelBase, IDisposable
     {
         _timer?.Stop();
         _timer = null;
+
+        _retryTimer?.Stop();
+        _retryTimer = null;
 
         _player.FrameReady -= OnFrameReady;
         _player.StateChanged -= OnStateChanged;

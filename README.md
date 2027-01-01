@@ -78,6 +78,7 @@
 | §9.7 макет медиаредактора в редакторе новости | `Roy.Ui/ViewModels/MediaEditorViewModel.cs`, `Roy.Ui/Views/MediaEditorPanel.axaml` |
 | §6.11, SP-01, CO-07, CM-06 проверка орфографии офлайн | `Roy.Core/Spelling/SpellTokenizer.cs`, `Roy.Infrastructure/Spelling/HunspellSpellChecker.cs` (Hunspell ru_RU), `Roy.Ui/Controls/SpellTextEditor.cs` — подчёркивание опечаток, подсказки и «Заменить» |
 | §5.7, MD-04…MD-06 квота хранилища и вытеснение | `Roy.Core/Media/MediaQuota.cs`, `Roy.Application/UseCases/MediaPolicyEngine.cs`, `Roy.Infrastructure/Storage/FileMediaCache.cs` |
+| MD-03, MD-06 приостановка передач по условиям сети и питания | `Roy.Application/UseCases/MediaExchange.cs`, `Roy.Application/UseCases/MediaPolicyEngine.cs` — переключатели пользователя останавливают скачивание, раздачу и фоновую докачку |
 | §9.4, ST-01 экран «Хранилище» | `Roy.Ui/ViewModels/StorageViewModel.cs`, `Roy.Ui/Views/StorageView.axaml` (экран 05) |
 | §4.3, §6.12 CA-06, ST-01 фоновый режим: трей, автозапуск, системные уведомления | `Roy.Application/UseCases/BackgroundMode.cs`, `Roy.Platform.Desktop/WindowsTrayService.cs`, `WindowsAutoStartService.cs`, `Roy.Ui/ViewModels/BackgroundViewModel.cs`, `Roy.Ui/Views/BackgroundView.axaml` |
 | §5.9, DM-01…DM-08 личные сообщения E2EE | `Roy.Core/Messages/DirectMessage.cs`, `Roy.Application/UseCases/DirectMessaging.cs`, `Roy.Infrastructure/Crypto/SodiumDirectMessageCrypto.cs` — конверт X25519 + XChaCha20-Poly1305, подпись Ed25519, локальная очередь и статусы |

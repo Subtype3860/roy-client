@@ -27,6 +27,16 @@ public sealed class MediaExchange
     public bool IsAvailable => _network.IsAvailable;
 
     /// <summary>
+    /// Причина приостановки передач по условиям сети и питания (MD-06);
+    /// null — передачи разрешены. Причина показывается пользователю, а не
+    /// остаётся молчаливым отказом (ST-03).
+    /// </summary>
+    public async Task<string?> GetBlockReasonAsync(CancellationToken cancellationToken = default)
+        => _policy is null
+            ? null
+            : await _policy.GetTransferBlockReasonAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
     /// Отправитель: сохраняет куски в локальный кэш и объявляет раздачу в сети.
     /// </summary>
     public async Task<MediaOffer> ShareAsync(
@@ -67,9 +77,15 @@ public sealed class MediaExchange
         // а встроенный плеер открывает только файлы кэша (PL-01, PL-04).
         _cache.SaveFile(mediaId, content);
 
-        await _network.PublishMessageAsync(
-            new SyncMessage(SyncMessageKinds.Media, channelId, BuildOffer(offer)),
-            cancellationToken).ConfigureAwait(false);
+        // Раздача объявляется в сеть, только когда передачи разрешены (MD-06):
+        // при тарифицируемой сети или питании от батареи файл лежит в кэше,
+        // но пиры о нём не узнают.
+        if (await GetBlockReasonAsync(cancellationToken).ConfigureAwait(false) is null)
+        {
+            await _network.PublishMessageAsync(
+                new SyncMessage(SyncMessageKinds.Media, channelId, BuildOffer(offer)),
+                cancellationToken).ConfigureAwait(false);
+        }
 
         return offer;
     }
@@ -85,6 +101,14 @@ public sealed class MediaExchange
         CancellationToken cancellationToken = default,
         MediaKind kind = MediaKind.Photo)
     {
+        // Передачи приостановлены по условиям сети или питания (MD-06): файл
+        // не скачивается, причина возвращается наружу и видна в интерфейсе.
+        var blockReason = await GetBlockReasonAsync(cancellationToken).ConfigureAwait(false);
+        if (blockReason is not null)
+        {
+            return new MediaFetchResult(false, blockReason, null, 0);
+        }
+
         // Место под файл освобождается до загрузки (MD-05, AC-05).
         if (_policy is not null)
         {
@@ -281,6 +305,12 @@ public sealed class MediaExchange
 
             if (string.Equals(action, MediaMessageKinds.Request, StringComparison.Ordinal))
             {
+                // Кусок не отдаётся, когда передачи приостановлены (MD-06).
+                if (await GetBlockReasonAsync(cancellationToken).ConfigureAwait(false) is not null)
+                {
+                    continue;
+                }
+
                 var mediaId = message.Payload["mediaId"]?.GetValue<string>() ?? string.Empty;
                 var index = message.Payload["index"]?.GetValue<int>() ?? -1;
                 var piece = _cache.LoadPiece(mediaId, index);

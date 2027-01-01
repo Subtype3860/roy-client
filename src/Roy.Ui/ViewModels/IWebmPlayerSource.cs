@@ -9,5 +9,7 @@ namespace Roy.Ui.ViewModels;
 public interface IWebmPlayerSource
 {
     /// <summary>Готовит плеер для видеовложения поста.</summary>
-    WebmPlayerViewModel Create(MediaAttachment attachment);
+    /// <param name="attachment">Вложение поста: описание раздачи и подписанные хеши.</param>
+    /// <param name="channelId">Канал поста: файл запрашивается у пиров этого канала.</param>
+    WebmPlayerViewModel Create(MediaAttachment attachment, string channelId);
 }
