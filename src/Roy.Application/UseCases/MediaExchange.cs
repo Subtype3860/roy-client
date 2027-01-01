@@ -16,9 +16,22 @@ public sealed class MediaExchange
     /// <summary>Число попыток докачки: битый кусок удаляется и скачивается заново (AC-14).</summary>
     private const int MaxFetchAttempts = 3;
 
+    /// <summary>
+    /// Сколько кусков держится в запросе одновременно: столько и нужно, чтобы
+    /// канал был заполнен, а очередь сообщений не росла (§10.1: раздача в LAN
+    /// не менее 5 МБ/с).
+    /// </summary>
+    private const int MaxOutstandingPieces = 8;
+
+    /// <summary>Наименьшая пауза между попытками: пока передача идёт, ждать нечего.</summary>
+    private static readonly TimeSpan MinRequestDelay = TransferBackoff.MinDelay;
+
     private readonly IMediaCache _cache;
     private readonly INetworkSyncTransport _network;
     private readonly MediaPolicyEngine? _policy;
+
+    /// <summary>Счётчик запросов кусков: делает каждое сообщение уникальным.</summary>
+    private int _requestCounter;
 
     public MediaExchange(IMediaCache cache, INetworkSyncTransport network, MediaPolicyEngine? policy = null)
     {
@@ -278,6 +291,11 @@ public sealed class MediaExchange
     }
 
     /// <summary>Запрос недостающих кусков и ожидание их прихода.</summary>
+    /// <remarks>
+    /// Запросы идут окном: в канале держится не больше <see cref="MaxOutstandingPieces"/>
+    /// кусков, поэтому канал не забивается сообщениями, а раздача не теряет скорость
+    /// из-за редкого опроса (§10.1: сидирование в LAN не менее 5 МБ/с).
+    /// </remarks>
     private async Task RequestMissingAsync(
         string channelId,
         MediaOffer offer,
@@ -285,31 +303,94 @@ public sealed class MediaExchange
         DateTime deadline,
         CancellationToken cancellationToken)
     {
-        foreach (var index in missing)
-        {
-            await _network.PublishMessageAsync(
-                new SyncMessage(SyncMessageKinds.Media, channelId, BuildRequest(offer.MediaId, index)),
-                cancellationToken).ConfigureAwait(false);
-        }
+        // Куски, запрошенные и ещё не пришедшие, и время каждого запроса.
+        var requested = new HashSet<int>();
+        var lastRequest = new Dictionary<int, DateTime>();
+        var delay = MinRequestDelay;
 
         while (DateTime.UtcNow < deadline && missing.Count > 0)
         {
             await PumpAsync(cancellationToken).ConfigureAwait(false);
-            missing.RemoveAll(index => _cache.LoadPiece(offer.MediaId, index) is not null);
 
-            if (missing.Count > 0)
+            // Пришедшие куски убираются из списка недостающих.
+            var arrived = 0;
+            for (var index = missing.Count - 1; index >= 0; index--)
             {
-                // Запрос повторяется: gossipsub не хранит сообщения для ещё не подключённых пиров.
-                foreach (var index in missing)
+                if (_cache.LoadPiece(offer.MediaId, missing[index]) is null)
                 {
-                    await _network.PublishMessageAsync(
-                        new SyncMessage(SyncMessageKinds.Media, channelId, BuildRequest(offer.MediaId, index)),
-                        cancellationToken).ConfigureAwait(false);
+                    continue;
                 }
 
-                await Task.Delay(300, cancellationToken).ConfigureAwait(false);
+                requested.Remove(missing[index]);
+                missing.RemoveAt(index);
+                arrived++;
             }
+
+            if (missing.Count == 0)
+            {
+                break;
+            }
+
+            // Следующий кусок для запроса: незапрошенный, если в канале есть
+            // место, иначе самый давно запрошенный — его ответ, скорее всего,
+            // потерян или не дошёл (пир ещё не подключился).
+            var next = -1;
+
+            if (requested.Count < MaxOutstandingPieces)
+            {
+                foreach (var index in missing)
+                {
+                    if (!requested.Contains(index))
+                    {
+                        next = index;
+                        break;
+                    }
+                }
+            }
+
+            if (next < 0)
+            {
+                var oldest = DateTime.MaxValue;
+                foreach (var index in missing)
+                {
+                    if (lastRequest.TryGetValue(index, out var at) && at < oldest)
+                    {
+                        oldest = at;
+                        next = index;
+                    }
+                }
+            }
+
+            if (next >= 0)
+            {
+                requested.Add(next);
+                lastRequest[next] = DateTime.UtcNow;
+
+                await PublishRequestAsync(channelId, offer, next, cancellationToken).ConfigureAwait(false);
+            }
+
+            // Пауза между попытками: короткая, пока передача идёт, и длинная,
+            // когда сеть молчит.
+            delay = TransferBackoff.Next(delay, arrived > 0);
+
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Публикация запроса одного куска.</summary>
+    private Task PublishRequestAsync(
+        string channelId,
+        MediaOffer offer,
+        int index,
+        CancellationToken cancellationToken)
+    {
+        // Номер попытки входит в запрос: сообщение gossip отбрасывает повтор
+        // с тем же содержимым, поэтому повторный запрос должен отличаться.
+        // Иначе потерянный кусок уже не удастся докачать (AC-03).
+        var attempt = Interlocked.Increment(ref _requestCounter);
+        return _network.PublishMessageAsync(
+            new SyncMessage(SyncMessageKinds.Media, channelId, BuildRequest(offer.MediaId, index, attempt)),
+            cancellationToken);
     }
 
     /// <summary>
@@ -418,6 +499,14 @@ public sealed class MediaExchange
                 var body = response.ToJson();
                 body["action"] = MediaMessageKinds.Piece;
 
+                // Номер попытки переносится в ответ: повторный ответ на тот же
+                // запрос должен отличаться, иначе gossip его отбросит (AC-03).
+                if (message.Payload["attempt"] is JsonValue attempt &&
+                    attempt.TryGetValue<int>(out var attemptValue))
+                {
+                    body["attempt"] = attemptValue;
+                }
+
                 await _network.PublishMessageAsync(
                     new SyncMessage(SyncMessageKinds.Media, message.Channel, body),
                     cancellationToken).ConfigureAwait(false);
@@ -453,11 +542,12 @@ public sealed class MediaExchange
         return body;
     }
 
-    private static JsonObject BuildRequest(string mediaId, int index) => new()
+    private static JsonObject BuildRequest(string mediaId, int index, int attempt) => new()
     {
         ["action"] = MediaMessageKinds.Request,
         ["mediaId"] = mediaId,
         ["index"] = index,
+        ["attempt"] = attempt,
     };
 
     private static byte[] Slice(byte[] content, int index, int pieceLength)
