@@ -13,6 +13,7 @@ using Roy.Infrastructure.Storage;
 using Roy.Infrastructure.Sync;
 using Roy.Infrastructure.Time;
 using Roy.Platform.Abstractions;
+using Roy.Ui.FilePicker;
 using Roy.Ui.ViewModels;
 
 namespace Roy.App;
@@ -77,7 +78,10 @@ public static class AppComposition
         // Раздача медиа по P2P: куски у пиров, файл проверяется и попадает в кэш (§5.7, §8.5).
         var mediaExchange = new MediaExchange(mediaCache, transport, mediaPolicy);
 
-        var publishMedia = new PublishMediaPost(store, vault, signer, clock, mediaConverter, mediaExchange);
+        // Правка кадра фотографии: кадрирование, поворот и масштаб (ME-01…ME-05).
+        var photoEditor = new SkiaPhotoEditor();
+
+        var publishMedia = new PublishMediaPost(store, vault, signer, clock, mediaConverter, mediaExchange, photoEditor);
 
         var sync = new SyncChannelEvents(store, transport, signer, clock, transport, new JournalSegments(store, signer), publishManifest, mediaExchange);
         var network = new NetworkBootstrap(transport, store, publishManifest, sync);
@@ -191,7 +195,9 @@ public static class AppComposition
             publish,
             spellChecker,
             async () => await feedViewModel.RefreshAsync().ConfigureAwait(true),
-            () => shell?.BackToFeed());
+            () => shell?.BackToFeed(),
+            publishMedia,
+            new AvaloniaFilePicker());
 
         shell = new MainWindowViewModel(
             bootstrap,

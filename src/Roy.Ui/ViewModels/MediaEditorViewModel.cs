@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Roy.Core.Media;
 
 namespace Roy.Ui.ViewModels;
 
@@ -277,8 +278,20 @@ public sealed partial class AttachmentItem : ObservableObject
 
     public required string Name { get; init; }
 
+    /// <summary>Содержимое выбранного файла; null — вложение без файла (макет).</summary>
+    public byte[]? Content { get; init; }
+
     /// <summary>Длительность исходного видео, секунды.</summary>
     public double Duration { get; init; } = 30;
+
+    /// <summary>Параметры правки кадра для конвейера публикации (ME-01…ME-07).</summary>
+    public MediaEdit ToEdit() => new(
+        Rotation,
+        Scale,
+        CropLeft,
+        CropTop,
+        CropRight,
+        CropBottom);
 
     public string KindLabel => IsVideo ? "Видео" : "Фото";
 

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Roy.Application.Abstractions;
 using Roy.Application.UseCases;
 using Roy.Core.Limits;
+using Roy.Core.Media;
 using Roy.Core.Spelling;
 
 namespace Roy.Ui.ViewModels;
@@ -14,6 +15,8 @@ namespace Roy.Ui.ViewModels;
 public sealed partial class ComposeViewModel : ViewModelBase
 {
     private readonly PublishTextPost _publish;
+    private readonly PublishMediaPost? _publishMedia;
+    private readonly IFilePicker? _picker;
     private readonly Func<Task>? _onPublished;
     private readonly Action? _onCancel;
 
@@ -35,9 +38,13 @@ public sealed partial class ComposeViewModel : ViewModelBase
         PublishTextPost publish,
         ISpellChecker spellChecker,
         Func<Task>? onPublished = null,
-        Action? onCancel = null)
+        Action? onCancel = null,
+        PublishMediaPost? publishMedia = null,
+        IFilePicker? picker = null)
     {
         _publish = publish;
+        _publishMedia = publishMedia;
+        _picker = picker;
         _onPublished = onPublished;
         _onCancel = onCancel;
         Spell = new SpellCheckSession(spellChecker);
@@ -79,11 +86,10 @@ public sealed partial class ComposeViewModel : ViewModelBase
     public ObservableCollection<AttachmentItem> Attachments { get; } = [];
 
     /// <summary>
-    /// Добавление фото. Этап 1 — макет: системный picker подключается вместе с
-    /// платформенными головами (этап 2, §5.8).
+    /// Добавление фото: системный выборщик файлов (§9.7).
     /// </summary>
     [RelayCommand]
-    private void AddPhoto()
+    private async Task AddPhotoAsync()
     {
         if (Attachments.Count(a => !a.IsVideo) >= ProtocolLimits.MaxPhotosPerPost)
         {
@@ -92,17 +98,28 @@ public sealed partial class ComposeViewModel : ViewModelBase
         }
 
         ErrorMessage = null;
-        var index = 1 + Attachments.Count(a => !a.IsVideo);
-        Attachments.Add(new AttachmentItem
+
+        var picked = await PickAsync(video: false).ConfigureAwait(true);
+        if (picked.Count == 0)
         {
-            Id = Guid.NewGuid().ToString("N"),
-            Name = $"photo-{index}.jpg",
-        });
+            return;
+        }
+
+        foreach (var file in picked)
+        {
+            var index = 1 + Attachments.Count(a => !a.IsVideo);
+            Attachments.Add(new AttachmentItem
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = file.Name,
+                Content = file.Content,
+            });
+        }
     }
 
     /// <summary>Добавление видео: не больше одного (§4.4, CO-01).</summary>
     [RelayCommand]
-    private void AddVideo()
+    private async Task AddVideoAsync()
     {
         if (Attachments.Any(a => a.IsVideo))
         {
@@ -111,14 +128,43 @@ public sealed partial class ComposeViewModel : ViewModelBase
         }
 
         ErrorMessage = null;
+
+        var picked = await PickAsync(video: true).ConfigureAwait(true);
+        if (picked.Count == 0)
+        {
+            return;
+        }
+
+        var file = picked[0];
         Attachments.Add(new AttachmentItem
         {
             Id = Guid.NewGuid().ToString("N"),
-            Name = "video-1.webm",
+            Name = file.Name,
+            Content = file.Content,
             IsVideo = true,
             TrimEnd = 30,
             Duration = 30,
         });
+    }
+
+    /// <summary>Выбор файла системным диалогом; без диалога вложение остаётся макетом.</summary>
+    private async Task<IReadOnlyList<PickedFile>> PickAsync(bool video)
+    {
+        if (_picker is null)
+        {
+            ErrorMessage = "Выбор файла на этой платформе пока не подключён.";
+            return [];
+        }
+
+        try
+        {
+            return await _picker.PickAsync(video).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Файл не выбран: " + ex.Message;
+            return [];
+        }
     }
 
     [RelayCommand]
@@ -147,7 +193,26 @@ public sealed partial class ComposeViewModel : ViewModelBase
         ErrorMessage = null;
         try
         {
-            await _publish.RunAsync(Text).ConfigureAwait(true);
+            var photos = Attachments
+                .Where(a => !a.IsVideo && a.Content is not null)
+                .Select(a => new MediaSource(a.Content!, a.ToEdit()))
+                .ToArray();
+
+            if (photos.Length > 0 && _publishMedia is not null)
+            {
+                // Публикация с фото: правки кадра применяются до конвертации (ME-01…ME-05).
+                var result = await _publishMedia.RunAsync(Text, photos).ConfigureAwait(true);
+                if (!result.Published)
+                {
+                    ErrorMessage = result.Error;
+                    return;
+                }
+            }
+            else
+            {
+                await _publish.RunAsync(Text).ConfigureAwait(true);
+            }
+
             Text = string.Empty;
             Attachments.Clear();
             CloseEditor();

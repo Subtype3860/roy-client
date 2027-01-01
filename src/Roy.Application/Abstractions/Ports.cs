@@ -156,6 +156,29 @@ public interface IMediaPipeline
     PhotoConversionResult? ConvertPhoto(byte[] source);
 }
 
+/// <summary>
+/// Правка кадра фотографии (§5.8, ME-01…ME-05): кадрирование, поворот и масштаб.
+/// Правка применяется к исходнику до конвертации в WebP.
+/// </summary>
+public interface IPhotoEditor
+{
+    /// <summary>Применяет правку к фотографии; null — исходник не декодируется.</summary>
+    byte[]? Apply(byte[] source, MediaEdit edit);
+}
+
+/// <summary>Файл, выбранный пользователем для вложения в новость (§9.7).</summary>
+public sealed record PickedFile(string Name, byte[] Content);
+
+/// <summary>
+/// Выбор файла для вложения (§9.7). На настольной ОС открывается системный
+/// диалог, на телефоне — системный выборщик; пустой список — отмена выбора.
+/// </summary>
+public interface IFilePicker
+{
+    /// <summary>Выбирает файлы для новости; video — файлы видео, иначе фотографии.</summary>
+    Task<IReadOnlyList<PickedFile>> PickAsync(bool video, CancellationToken cancellationToken = default);
+}
+
 
 /// <summary>
 /// Локальное хранилище медиа: куски раздачи, собранные файлы и учёт объёма (§5.6, §5.8).

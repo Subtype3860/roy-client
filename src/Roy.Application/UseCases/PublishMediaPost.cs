@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Roy.Application.Abstractions;
+using Roy.Core.Identity;
 using Roy.Core.Limits;
 using Roy.Core.Media;
 using Roy.Core.Protocol;
@@ -19,6 +20,7 @@ public sealed class PublishMediaPost
     private readonly IClock _clock;
     private readonly IMediaPipeline _pipeline;
     private readonly MediaExchange? _exchange;
+    private readonly IPhotoEditor? _editor;
 
     public PublishMediaPost(
         ILocalStore store,
@@ -26,7 +28,8 @@ public sealed class PublishMediaPost
         IEd25519Signer signer,
         IClock clock,
         IMediaPipeline pipeline,
-        MediaExchange? exchange = null)
+        MediaExchange? exchange = null,
+        IPhotoEditor? editor = null)
     {
         _store = store;
         _vault = vault;
@@ -34,11 +37,24 @@ public sealed class PublishMediaPost
         _clock = clock;
         _pipeline = pipeline;
         _exchange = exchange;
+        _editor = editor;
     }
 
-    public async Task<PublishMediaResult> RunAsync(
+    public Task<PublishMediaResult> RunAsync(
         string text,
         IReadOnlyList<byte[]> photos,
+        CancellationToken cancellationToken = default,
+        int pieceLength = MediaLimits.DefaultPieceLength)
+        => RunAsync(text, photos.Select(photo => new MediaSource(photo)).ToArray(), cancellationToken, pieceLength);
+
+    /// <summary>
+    /// Публикация новости с фото и правками кадра (§5.8, ME-01…ME-05):
+    /// правка применяется к исходнику до конвертации, поэтому в ленту попадает
+    /// именно то изображение, которое собрал пользователь.
+    /// </summary>
+    public async Task<PublishMediaResult> RunAsync(
+        string text,
+        IReadOnlyList<MediaSource> sources,
         CancellationToken cancellationToken = default,
         int pieceLength = MediaLimits.DefaultPieceLength)
     {
@@ -52,17 +68,40 @@ public sealed class PublishMediaPost
             return new PublishMediaResult(false, $"Текст длиннее {ProtocolLimits.MaxPostTextChars} символов (§4.4).");
         }
 
-        if (photos.Count > ProtocolLimits.MaxPhotosPerPost)
+        if (sources.Count > ProtocolLimits.MaxPhotosPerPost)
         {
             return new PublishMediaResult(false, $"Не больше {ProtocolLimits.MaxPhotosPerPost} фото в посте (§4.4).");
+        }
+
+        // Личный канал и манифест нужны для подписи события: без них публикация невозможна.
+        var identity = await _vault.GetOrCreateAsync(cancellationToken).ConfigureAwait(false);
+        var manifest = await _store.LoadManifestAsync(identity.ChannelId, cancellationToken).ConfigureAwait(false);
+        if (manifest is null)
+        {
+            return new PublishMediaResult(false, "Личный канал не создан: сначала создайте личность устройства (ID-01).");
         }
 
         var attachments = new List<MediaAttachment>();
         var files = new List<(MediaAttachment Attachment, byte[] Content)>();
 
-        for (var index = 0; index < photos.Count; index++)
+        for (var index = 0; index < sources.Count; index++)
         {
-            var converted = _pipeline.ConvertPhoto(photos[index]);
+            // Правка кадра применяется к исходнику до конвертации (ME-01…ME-05).
+            var source = sources[index].Content;
+            var edit = sources[index].Edit;
+
+            if (_editor is not null && !edit.IsEmpty)
+            {
+                var edited = _editor.Apply(source, edit);
+                if (edited is null)
+                {
+                    return new PublishMediaResult(false, $"Файл {index + 1} не декодируется как изображение.");
+                }
+
+                source = edited;
+            }
+
+            var converted = _pipeline.ConvertPhoto(source);
             if (converted is null)
             {
                 return new PublishMediaResult(false, $"Файл {index + 1} не декодируется как изображение.");
@@ -113,13 +152,13 @@ public sealed class PublishMediaPost
             files.Add((attachment, converted.Photo));
         }
 
-        var signed = await BuildEventAsync(text, attachments, includePreviews: true, cancellationToken)
+        var signed = await BuildEventAsync(identity, manifest, text, attachments, includePreviews: true, cancellationToken)
             .ConfigureAwait(false);
 
         if (signed is null)
         {
             // Превью не влезают в событие: публикуется описание раздачи без превью (§4.4).
-            signed = await BuildEventAsync(text, attachments, includePreviews: false, cancellationToken)
+            signed = await BuildEventAsync(identity, manifest, text, attachments, includePreviews: false, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -194,18 +233,13 @@ public sealed class PublishMediaPost
     }
 
     private async Task<SignedEvent?> BuildEventAsync(
+        Identity identity,
+        ChannelManifest manifest,
         string text,
         IReadOnlyList<MediaAttachment> attachments,
         bool includePreviews,
         CancellationToken cancellationToken)
     {
-        var identity = await _vault.GetOrCreateAsync(cancellationToken).ConfigureAwait(false);
-        var manifest = await _store.LoadManifestAsync(identity.ChannelId, cancellationToken).ConfigureAwait(false);
-        if (manifest is null)
-        {
-            return null;
-        }
-
         var media = new JsonArray();
         foreach (var attachment in attachments)
         {
