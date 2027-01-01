@@ -27,6 +27,12 @@ public sealed record MediaCacheEntry(
 {
     /// <summary>Канал-источник: нужен, чтобы удалить файлы заблокированного канала (MD-12).</summary>
     public string ChannelId { get; init; } = ChannelId;
+
+    /// <summary>
+    /// Длина куска раздачи: по ней кусок вырезается из собранного файла.
+    /// Ноль — запись без раздачи (обложка, служебный файл).
+    /// </summary>
+    public int PieceLength { get; init; }
     /// <summary>Файл получен целиком.</summary>
     public bool IsComplete => BytesTotal > 0 && BytesReceived >= BytesTotal;
 

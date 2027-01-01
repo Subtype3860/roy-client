@@ -50,6 +50,28 @@ internal sealed class Program
             }
         }
 
+        // Живая проверка квоты хранилища и прекращения раздачи удалённого файла
+        // (AC-05, MD-05): два узла libp2p, лимит кэша 1 ГБ. Запускается без окна.
+        if (args.Any(a => a.StartsWith("--quota-check", StringComparison.OrdinalIgnoreCase)))
+        {
+            var quotaOptions = QuotaOptions.TryParse(args);
+            if (quotaOptions is null)
+            {
+                Console.Error.WriteLine("Неверный параметр --quota-check.");
+                return 2;
+            }
+
+            try
+            {
+                return QuotaCheckHost.RunAsync(quotaOptions).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Проверка квоты не выполнена: " + ex.Message);
+                return 2;
+            }
+        }
+
         // Стенд замера бюджетов §10.1 (AC-22): конвертация, публикация фото,
         // запуск плеера и раздача в локальной сети. Запускается без окна.
         var benchOptions = BenchOptions.TryParse(args);

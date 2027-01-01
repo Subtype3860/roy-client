@@ -245,6 +245,14 @@ internal static class MediaBenchHost
     {
         var metric = new SeedingMetric();
         var root = Path.Combine(options.Artifacts, "seed-data");
+
+        // Кэш прошлого прогона стирается: иначе файл уже лежит на диске и измеряется
+        // не раздача, а сборка файла из кэша (AC-22).
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
         Directory.CreateDirectory(root);
 
         await using var transportA = new LibP2pSyncTransport(listenHost: "127.0.0.1");

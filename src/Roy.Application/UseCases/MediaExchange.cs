@@ -71,12 +71,8 @@ public sealed class MediaExchange
             await _policy.ApplyQuotaAsync(content.LongLength, cancellationToken).ConfigureAwait(false);
         }
 
-        // Файл режется на куски по piece length; их целостность проверяется по слою из медиаинфо.
+        // Число кусков в описании раздачи: их целостность проверяется по слою из медиаинфо.
         var pieceCount = content.Length == 0 ? 0 : (content.Length + pieceLength - 1) / pieceLength;
-        for (var index = 0; index < pieceCount; index++)
-        {
-            _cache.SavePiece(mediaId, index, Slice(content, index, pieceLength));
-        }
 
         var offer = new MediaOffer(
             mediaId,
@@ -86,11 +82,14 @@ public sealed class MediaExchange
             pieceLength,
             pieceCount);
 
-        // Учёт записи: вид, объём и прогресс — для «Хранилища» и порядка вытеснения (MD-11).
-        _cache.Track(mediaId, kind, content.LongLength, content.LongLength, channelId);
+        // Учёт записи: вид, объём, прогресс и длина куска — для «Хранилища»
+        // и порядка вытеснения (MD-11).
+        _cache.Track(mediaId, kind, content.LongLength, content.LongLength, channelId, pieceLength);
 
-        // Собранный файл кладётся в кэш целиком: свой пост автор смотрит сразу,
-        // а встроенный плеер открывает только файлы кэша (PL-01, PL-04).
+        // Файл кладётся в кэш целиком: свой пост автор смотрит сразу, а встроенный
+        // плеер открывает только файлы кэша (PL-01, PL-04). Отдельные куски не
+        // дублируются: пиру кусок вырезается из файла, поэтому занятое место
+        // считается один раз (MD-05).
         _cache.SaveFile(mediaId, content);
 
         // Раздача объявляется в сеть, только когда передачи разрешены (MD-06):
@@ -132,8 +131,9 @@ public sealed class MediaExchange
         }
 
         // Учёт записи: объём уже скачанного известен из кэша — после перезапуска
-        // прогресс не сбрасывается в ноль (AC-14).
-        _cache.Track(offer.MediaId, kind, offer.Size, CachedBytes(offer), channelId);
+        // прогресс не сбрасывается в ноль (AC-14). Объём берётся из учёта,
+        // без чтения кусков: иначе опрос приёма читает диск целиком (AC-22).
+        _cache.Track(offer.MediaId, kind, offer.Size, _cache.ReceivedBytes(offer.MediaId), channelId, offer.PieceLength);
 
         // Активная загрузка не вытесняется, пока идёт приём (MD-05).
         _cache.SetActive(offer.MediaId, true);
@@ -281,7 +281,9 @@ public sealed class MediaExchange
         var missing = new List<int>();
         for (var index = 0; index < offer.PieceCount; index++)
         {
-            if (_cache.LoadPiece(offer.MediaId, index) is null)
+            // Наличие куска проверяется без чтения данных: иначе опрос приёма
+            // читает с диска весь принятый файл (AC-22).
+            if (!_cache.HasPiece(offer.MediaId, index))
             {
                 missing.Add(index);
             }
@@ -312,11 +314,12 @@ public sealed class MediaExchange
         {
             await PumpAsync(cancellationToken).ConfigureAwait(false);
 
-            // Пришедшие куски убираются из списка недостающих.
+            // Пришедшие куски убираются из списка недостающих. Наличие куска
+            // проверяется без чтения данных: опрос идёт много раз (AC-22).
             var arrived = 0;
             for (var index = missing.Count - 1; index >= 0; index--)
             {
-                if (_cache.LoadPiece(offer.MediaId, missing[index]) is null)
+                if (!_cache.HasPiece(offer.MediaId, missing[index]))
                 {
                     continue;
                 }
@@ -331,42 +334,50 @@ public sealed class MediaExchange
                 break;
             }
 
-            // Следующий кусок для запроса: незапрошенный, если в канале есть
-            // место, иначе самый давно запрошенный — его ответ, скорее всего,
-            // потерян или не дошёл (пир ещё не подключился).
-            var next = -1;
+            // Окно запросов заполняется целиком: за один проход просятся все
+            // свободные слоты. Иначе раздача идёт со скоростью опроса, а не
+            // с пропускной способностью канала (§10.1).
+            var published = 0;
 
-            if (requested.Count < MaxOutstandingPieces)
+            foreach (var index in missing)
             {
-                foreach (var index in missing)
+                if (requested.Count >= MaxOutstandingPieces)
                 {
-                    if (!requested.Contains(index))
-                    {
-                        next = index;
-                        break;
-                    }
+                    break;
                 }
+
+                if (!requested.Add(index))
+                {
+                    continue;
+                }
+
+                lastRequest[index] = DateTime.UtcNow;
+                await PublishRequestAsync(channelId, offer, index, cancellationToken).ConfigureAwait(false);
+                published++;
             }
 
-            if (next < 0)
+            // Места в окне нет: самый давно запрошенный кусок запрашивается
+            // заново — его ответ, скорее всего, потерян или не дошёл (пир ещё
+            // не подключился).
+            if (published == 0)
             {
                 var oldest = DateTime.MaxValue;
+                var retry = -1;
+
                 foreach (var index in missing)
                 {
                     if (lastRequest.TryGetValue(index, out var at) && at < oldest)
                     {
                         oldest = at;
-                        next = index;
+                        retry = index;
                     }
                 }
-            }
 
-            if (next >= 0)
-            {
-                requested.Add(next);
-                lastRequest[next] = DateTime.UtcNow;
-
-                await PublishRequestAsync(channelId, offer, next, cancellationToken).ConfigureAwait(false);
+                if (retry >= 0)
+                {
+                    lastRequest[retry] = DateTime.UtcNow;
+                    await PublishRequestAsync(channelId, offer, retry, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             // Пауза между попытками: короткая, пока передача идёт, и длинная,
@@ -447,18 +458,6 @@ public sealed class MediaExchange
         {
             _cache.RemovePiece(offer.MediaId, index);
         }
-    }
-
-    /// <summary>Объём уже скачанных кусков: после перезапуска это докачанный объём.</summary>
-    private long CachedBytes(MediaOffer offer)
-    {
-        long total = 0;
-        for (var index = 0; index < offer.PieceCount; index++)
-        {
-            total += _cache.LoadPiece(offer.MediaId, index)?.LongLength ?? 0;
-        }
-
-        return total;
     }
 
     /// <summary>
@@ -571,13 +570,6 @@ public sealed class MediaExchange
         ["index"] = index,
         ["attempt"] = attempt,
     };
-
-    private static byte[] Slice(byte[] content, int index, int pieceLength)
-    {
-        var offset = index * pieceLength;
-        var length = Math.Min(pieceLength, content.Length - offset);
-        return content.AsSpan(offset, length).ToArray();
-    }
 
     private static string Hash(byte[] data)
         => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();

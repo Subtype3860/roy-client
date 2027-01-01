@@ -254,6 +254,15 @@ public interface IMediaCache
     byte[]? LoadPiece(string mediaId, int index);
 
     /// <summary>
+    /// Есть ли кусок раздачи: проверка без чтения данных. Ею пользуется приём,
+    /// иначе каждый опрос читает куски с диска (AC-22).
+    /// </summary>
+    bool HasPiece(string mediaId, int index);
+
+    /// <summary>Сколько байт файла уже принято: из учёта, без чтения кусков.</summary>
+    long ReceivedBytes(string mediaId);
+
+    /// <summary>
     /// Удаляет кусок раздачи: битый кусок не должен попасть в собранный файл.
     /// После удаления кусок запрашивается у пиров заново (AC-14).
     /// </summary>
@@ -275,7 +284,14 @@ public interface IMediaCache
     /// Регистрирует или обновляет запись кэша: вид медиа, полный объём и полученный объём.
     /// Это основа статистики «Хранилища» (MD-11) и порядка вытеснения (MD-05).
     /// </summary>
-    void Track(string mediaId, MediaKind kind, long totalBytes, long receivedBytes, string channelId = "");
+    /// <param name="pieceLength">Длина куска раздачи: по ней кусок вырезается из собранного файла.</param>
+    void Track(
+        string mediaId,
+        MediaKind kind,
+        long totalBytes,
+        long receivedBytes,
+        string channelId = "",
+        int pieceLength = 0);
 
     /// <summary>
     /// Отмечает активный просмотр или активную загрузку: такие записи не вытесняются (MD-05).

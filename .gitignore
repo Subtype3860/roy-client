@@ -40,5 +40,6 @@ build/.call-p2p/
 build/.call-ui/
 build/call-tmp/
 build/.exchange-p2p/
+build/.quota-p2p/
 *.db
 *.db-log
