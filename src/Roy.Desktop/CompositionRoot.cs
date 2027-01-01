@@ -22,6 +22,14 @@ internal static class CompositionRoot
     public static MainWindowViewModel CreateMainWindowViewModel()
     {
         var paths = new DesktopAppPaths();
+
+        // Каталог данных ОС бывает закрыт для записи (защита папок, антивирус, read-only
+        // профиль). Тогда клиент работает с запасным каталогом и говорит об этом в интерфейсе.
+        if (paths.UsedFallback)
+        {
+            Roy.Ui.StartupOptions.DataRootNotice = $"данные в запасном каталоге: {paths.RootDirectory}";
+        }
+
         var secrets = DesktopSecretStore.Create(paths.DataDirectory);
         var store = new LiteDbLocalStore(paths.DatabasePath);
         var signer = new SodiumEd25519Signer();

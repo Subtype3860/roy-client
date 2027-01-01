@@ -41,4 +41,7 @@ public static class StartupOptions
 
     /// <summary>Пауза перед снимком окна в секундах.</summary>
     public static int ScreenshotDelaySeconds { get; set; } = 15;
+
+    /// <summary>Примечание платформенной головы о каталоге данных: показывается в строке состояния.</summary>
+    public static string? DataRootNotice { get; set; }
 }

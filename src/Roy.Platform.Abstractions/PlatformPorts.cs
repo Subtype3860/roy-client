@@ -15,6 +15,9 @@ public interface ISecretStore
 /// <summary>Пути приложения: приватный каталог данных и кэша (§5.6).</summary>
 public interface IAppPaths
 {
+    /// <summary>Корень приватных данных: внутри него лежат каталоги data и cache.</summary>
+    string RootDirectory { get; }
+
     string DataDirectory { get; }
 
     string CacheDirectory { get; }

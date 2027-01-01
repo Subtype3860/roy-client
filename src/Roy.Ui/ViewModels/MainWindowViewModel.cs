@@ -183,6 +183,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         StatusText = network.Available
             ? $"{identity} · сеть: {network.ListenAddress}"
             : $"{identity} · нет связи с сетью";
+
+        // Каталог данных ОС может быть закрыт для записи: тогда приложение работает
+        // с запасным каталогом, и об этом сказано прямо в строке состояния (§5.6).
+        if (!string.IsNullOrWhiteSpace(StartupOptions.DataRootNotice))
+        {
+            StatusText += " · " + StartupOptions.DataRootNotice;
+        }
     }
 
     /// <summary>Раскладка по ширине окна (§9.6): до 600 — компактная, до 1024 — планшет, дальше — ПК.</summary>
