@@ -19,6 +19,12 @@
         <ScrollViewer Grid.Row="2">
             <StackPanel MaxWidth="860" HorizontalAlignment="Stretch">
 
+                <!-- Обложка канала (§5.11, экран 06): файл из локального кэша раздачи. -->
+                <Border CornerRadius="12" ClipToBounds="True" Height="140" Margin="0,0,0,12"
+                        IsVisible="{Binding HasCover}">
+                    <Image Source="{Binding CoverImage}" Stretch="UniformToFill" />
+                </Border>
+
                 <Border Classes="card">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
                         <Border Grid.Column="0" Width="56" Height="56" CornerRadius="12"
@@ -36,6 +42,8 @@
                 <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,12">
                     <Button Content="{Binding SubscribeLabel}" Command="{Binding ToggleSubscriptionCommand}"
                             Classes="primary" MinHeight="40" />
+                    <Button Content="Обложка" Command="{Binding SetCoverCommand}" MinHeight="40"
+                            IsVisible="{Binding IsOwnChannel}" />
                     <TextBlock Text="{Binding StatusMessage}" Classes="muted" FontSize="12"
                                VerticalAlignment="Center" TextWrapping="Wrap" />
                 </StackPanel>

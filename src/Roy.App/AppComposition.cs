@@ -83,6 +83,9 @@ public static class AppComposition
 
         var publishMedia = new PublishMediaPost(store, vault, signer, clock, mediaConverter, mediaExchange, photoEditor);
 
+        // Обложка канала: отдельное событие channel.cover (§5.11, экран 06).
+        var publishCover = new PublishChannelCover(store, vault, signer, clock, mediaConverter, mediaExchange);
+
         var sync = new SyncChannelEvents(store, transport, signer, clock, transport, new JournalSegments(store, signer), publishManifest, mediaExchange);
         var network = new NetworkBootstrap(transport, store, publishManifest, sync);
         var manageAuthors = new ManageAuthors(store, vault, signer, clock, transport, blocks);
@@ -129,7 +132,10 @@ public static class AppComposition
             blocks,
             mediaPolicy,
             onWrite: author => shell?.OpenChatAsync(author) ?? Task.CompletedTask,
-            onClose: () => shell?.BackToFeed());
+            onClose: () => shell?.BackToFeed(),
+            publishCover: publishCover,
+            cache: mediaCache,
+            picker: new AvaloniaFilePicker());
         var blockedView = new BlockedViewModel(store, blocks, mediaPolicy, () => shell?.BackToFeed());
 
         // Личные сообщения (§5.9, DM-01…DM-08): конверт шифруется X25519 для получателя
@@ -221,7 +227,8 @@ public static class AppComposition
             new AppChannelListSource(store),
             directMessaging,
             services.Tray,
-            mediaExchange);
+            mediaExchange,
+            demoCoverImage: () => DemoImageFactory.CreateSamplePng(1200, 400));
 
         return shell;
     }

@@ -53,6 +53,9 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
 
     private ILiteCollection<InviteActivationDoc> InviteActivations => _database.GetCollection<InviteActivationDoc>("inviteActivations");
 
+    /// <summary>Обложки каналов: событие channel.cover и описание раздачи (§5.11).</summary>
+    private ILiteCollection<ChannelCoverDoc> ChannelCovers => _database.GetCollection<ChannelCoverDoc>("channelCovers");
+
     /// <summary>Каталог пиров для звонков (§8.1).</summary>
     private ILiteCollection<PeerDoc> Peers => _database.GetCollection<PeerDoc>("peers");
 
@@ -160,6 +163,37 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
             authors,
             payload["posting"]?.GetValue<string>() ?? ChannelManifest.DefaultPostingPolicy,
             Hashing.ParseTimestamp(payload["createdAt"]?.GetValue<string>() ?? "1970-01-01T00:00:00.000Z")));
+    }
+
+    /// <summary>Сохраняет обложку канала: событие channel.cover и описание раздачи файла.</summary>
+    public Task SaveChannelCoverAsync(string channelId, string eventId, string attachmentJson, CancellationToken cancellationToken = default)
+    {
+        ChannelCovers.Upsert(new ChannelCoverDoc
+        {
+            Id = channelId,
+            ChannelId = channelId,
+            EventId = eventId,
+            AttachmentJson = attachmentJson,
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Обложка канала; null — обложки нет.</summary>
+    public Task<ChannelCover?> LoadChannelCoverAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        var doc = ChannelCovers.FindById(channelId);
+        if (doc is null)
+        {
+            return Task.FromResult<ChannelCover?>(null);
+        }
+
+        return Task.FromResult<ChannelCover?>(new ChannelCover(
+            doc.ChannelId,
+            doc.EventId,
+            doc.AttachmentJson,
+            doc.CreatedAt));
     }
 
     public Task<byte[]?> LoadManifestSignatureAsync(string channelId, CancellationToken cancellationToken = default)
@@ -675,6 +709,19 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
         public string X25519PublicKey { get; set; } = string.Empty;
 
         public byte[] EncryptedSecret { get; set; } = [];
+    }
+
+    private sealed class ChannelCoverDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string ChannelId { get; set; } = string.Empty;
+
+        public string EventId { get; set; } = string.Empty;
+
+        public string AttachmentJson { get; set; } = string.Empty;
+
+        public DateTimeOffset CreatedAt { get; set; }
     }
 
     private sealed class ManifestDoc

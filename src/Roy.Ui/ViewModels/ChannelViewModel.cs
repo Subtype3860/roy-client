@@ -1,10 +1,13 @@
 using System.Collections.ObjectModel;
+using System.Text.Json.Nodes;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Roy.Application.Abstractions;
 using Roy.Application.UseCases;
 using Roy.Core.Channels;
 using Roy.Core.Identity;
+using Roy.Core.Media;
 using Roy.Core.Protocol;
 
 namespace Roy.Ui.ViewModels;
@@ -23,6 +26,9 @@ public sealed partial class ChannelViewModel : ViewModelBase
     private readonly MediaPolicyEngine _policy;
     private readonly Func<ChannelAuthorItem, Task>? _onWrite;
     private readonly Action? _onClose;
+    private readonly PublishChannelCover? _publishCover;
+    private readonly IMediaCache? _cache;
+    private readonly IFilePicker? _picker;
 
     public ChannelViewModel(
         ILocalStore store,
@@ -32,7 +38,10 @@ public sealed partial class ChannelViewModel : ViewModelBase
         BlockChannel blocks,
         MediaPolicyEngine policy,
         Func<ChannelAuthorItem, Task>? onWrite = null,
-        Action? onClose = null)
+        Action? onClose = null,
+        PublishChannelCover? publishCover = null,
+        IMediaCache? cache = null,
+        IFilePicker? picker = null)
     {
         _store = store;
         _vault = vault;
@@ -42,6 +51,9 @@ public sealed partial class ChannelViewModel : ViewModelBase
         _policy = policy;
         _onWrite = onWrite;
         _onClose = onClose;
+        _publishCover = publishCover;
+        _cache = cache;
+        _picker = picker;
     }
 
     /// <summary>Авторы канала и их роли (AU-02).</summary>
@@ -104,6 +116,16 @@ public sealed partial class ChannelViewModel : ViewModelBase
 
     [ObservableProperty]
     private string? _statusMessage;
+
+    /// <summary>Обложка канала: файл из локального кэша раздачи (§5.11, экран 06).</summary>
+    [ObservableProperty]
+    private Bitmap? _coverImage;
+
+    /// <summary>Показывается ли обложка.</summary>
+    public bool HasCover => CoverImage is not null;
+
+    /// <summary>Обложка изменилась — карточка это видит.</summary>
+    partial void OnCoverImageChanged(Bitmap? value) => OnPropertyChanged(nameof(HasCover));
 
     /// <summary>Загружает канал: манифест, авторы, новости и состояние подписки.</summary>
     public async Task OpenAsync(string channelId)
@@ -178,6 +200,104 @@ public sealed partial class ChannelViewModel : ViewModelBase
         // Получатель по умолчанию мог измениться — кнопка «Написать» это видит.
         OnPropertyChanged(nameof(DefaultRecipient));
         OnPropertyChanged(nameof(CanWriteToOwner));
+
+        await LoadCoverAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Обложка канала (§5.11, экран 06): файл лежит в локальном кэше раздачи,
+    /// сам файл приходит по P2P, в событии — описание раздачи.
+    /// </summary>
+    private async Task LoadCoverAsync()
+    {
+        CoverImage?.Dispose();
+        CoverImage = null;
+
+        if (_cache is null)
+        {
+            return;
+        }
+
+        var cover = await _store.LoadChannelCoverAsync(ChannelId).ConfigureAwait(true);
+        if (cover is null)
+        {
+            return;
+        }
+
+        var json = JsonNode.Parse(cover.AttachmentJson) as JsonObject;
+        var attachment = MediaAttachment.FromJson(json);
+        var infohash = attachment?.Metainfo?.Infohash;
+
+        if (string.IsNullOrEmpty(infohash))
+        {
+            return;
+        }
+
+        var path = _cache.FilePath(infohash);
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            CoverImage = new Bitmap(path);
+        }
+        catch (Exception)
+        {
+            // Файл не читается как изображение: обложка просто не показывается.
+        }
+    }
+
+    /// <summary>Публикация обложки канала: файл выбирается системным диалогом (§9.7).</summary>
+    [RelayCommand]
+    private async Task SetCoverAsync()
+    {
+        if (_picker is null || _publishCover is null)
+        {
+            StatusMessage = "Публикация обложки на этой платформе пока не подключена.";
+            return;
+        }
+
+        IReadOnlyList<PickedFile> picked;
+        try
+        {
+            picked = await _picker.PickAsync(video: false).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = "Файл не выбран: " + ex.Message;
+            return;
+        }
+
+        if (picked.Count == 0)
+        {
+            return;
+        }
+
+        var result = await _publishCover.RunAsync(picked[0].Content).ConfigureAwait(true);
+        StatusMessage = result.Published ? "Обложка опубликована." : result.Error;
+
+        await LoadCoverAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Публикация обложки из готового файла (--screen=cover): тем же путём, что и
+    /// выбор файла в интерфейсе, — событие channel.cover и раздача файла по P2P.
+    /// </summary>
+    public async Task<bool> PublishDemoCoverAsync(byte[] image)
+    {
+        if (_publishCover is null)
+        {
+            StatusMessage = "Публикация обложки на этой платформе пока не подключена.";
+            return false;
+        }
+
+        var result = await _publishCover.RunAsync(image).ConfigureAwait(true);
+        StatusMessage = result.Published ? "Обложка опубликована." : result.Error;
+
+        await LoadCoverAsync().ConfigureAwait(true);
+        return result.Published;
     }
 
     /// <summary>Подписка или отписка: новости канала появляются или исчезают из ленты (CH-08).</summary>

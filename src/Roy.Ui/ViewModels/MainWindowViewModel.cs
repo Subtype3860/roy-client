@@ -18,6 +18,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly ICallService _calls;
     private readonly DirectMessaging _direct;
     private readonly ITrayIcon? _tray;
+    private readonly Func<byte[]>? _demoCoverImage;
 
     /// <summary>Собственный отпечаток: им отличают себя от собеседников.</summary>
     private string _ownFingerprint = string.Empty;
@@ -65,10 +66,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         IChannelListSource channelList,
         DirectMessaging direct,
         ITrayIcon? tray = null,
-        MediaExchange? media = null)
+        MediaExchange? media = null,
+        Func<byte[]>? demoCoverImage = null)
     {
         _tray = tray;
         _media = media;
+        _demoCoverImage = demoCoverImage;
         _bootstrap = bootstrap;
         _sync = sync;
         _network = network;
@@ -223,6 +226,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (string.Equals(StartupOptions.Screen, "channel", StringComparison.OrdinalIgnoreCase))
         {
             await OpenChannelAsync(Feed.MyChannelId).ConfigureAwait(true);
+        }
+        else if (string.Equals(StartupOptions.Screen, "cover", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenCoverDemoAsync().ConfigureAwait(true);
         }
         else if (string.Equals(StartupOptions.Screen, "chat", StringComparison.OrdinalIgnoreCase))
         {
@@ -384,6 +391,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         await Channel.OpenAsync(channelId).ConfigureAwait(true);
         CurrentView = Channel;
         StatusText = "Канал: описание, авторы и последние новости.";
+    }
+
+    /// <summary>
+    /// Демонстрация обложки канала (--screen=cover): владелец публикует обложку,
+    /// файл раздаётся по P2P, экран «Канал» показывает её (§5.11).
+    /// </summary>
+    private async Task OpenCoverDemoAsync()
+    {
+        if (_demoCoverImage is not null)
+        {
+            var published = await Channel.PublishDemoCoverAsync(_demoCoverImage()).ConfigureAwait(true);
+            StatusText = published
+                ? "Обложка канала опубликована: файл передаётся только по P2P (§5.11)."
+                : "Обложку опубликовать не удалось.";
+        }
+
+        await OpenChannelAsync(Feed.MyChannelId).ConfigureAwait(true);
     }
 
     /// <summary>

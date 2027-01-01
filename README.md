@@ -99,6 +99,7 @@
 | CA-09 журнал звонков (направление, вид, длительность, статус) | `Roy.Infrastructure/Storage/LiteDbLocalStore.cs` (`callHistory`), `CallHistoryEntry` |
 | §4.3, §8.1 прогон звонка в интерфейсе между двумя экземплярами | `build/call-ui-p2p.ps1` |
 | §5.7, §8.5 раздача медиа по P2P с проверкой хешей | `Roy.Application/UseCases/MediaExchange.cs`, `Roy.Infrastructure/Storage/FileMediaCache.cs` |
+| §5.11 обложка канала (экран 06) | `Roy.Application/UseCases/PublishChannelCover.cs`, `Roy.Core/Protocol/ChannelManifest.cs` (`channel.cover`), `Roy.Ui/ViewModels/ChannelViewModel.cs` — публикует владелец, файл передаётся только по P2P |
 | §10.5 общий код ≥ 90 % | слои `Core → Application → Infrastructure → Ui → головы` |
 
 ## Структура решения

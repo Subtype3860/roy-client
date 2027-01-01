@@ -584,8 +584,58 @@ public sealed class SyncChannelEvents
         if (decision is InboundDecision.Accepted or InboundDecision.AcceptedNotDisplayed)
         {
             await RequestMissingParentsAsync(evt, cancellationToken).ConfigureAwait(false);
-            ScheduleMediaFetch(evt, cancellationToken);
+
+            if (string.Equals(evt.Type, EventTypes.ChannelCover, StringComparison.Ordinal))
+            {
+                await ApplyCoverAsync(evt, report, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                ScheduleMediaFetch(evt, cancellationToken);
+            }
         }
+    }
+
+    /// <summary>
+    /// Приём обложки канала (§5.11, экран 06): обложку публикует владелец,
+    /// файл обложки докачивается у пиров по описанию раздачи.
+    /// </summary>
+    private async Task ApplyCoverAsync(SignedEvent evt, SyncReport report, CancellationToken cancellationToken)
+    {
+        var manifest = await _store.LoadManifestAsync(evt.Channel, cancellationToken).ConfigureAwait(false);
+        if (manifest is null)
+        {
+            report.Rejected++;
+            report.Rejections.Add("cover-unknown-channel");
+            return;
+        }
+
+        // Обложка — право владельца канала: авторы публикуют посты, но не обложку.
+        if (!manifest.IsOwnerKey(evt.Author))
+        {
+            report.Rejected++;
+            report.Rejections.Add("cover-not-owner");
+            return;
+        }
+
+        var cover = MediaAttachment.FromEvent(evt.Payload)
+            .FirstOrDefault(attachment => string.Equals(attachment.Kind, MediaKinds.Photo, StringComparison.Ordinal));
+
+        if (cover is null)
+        {
+            report.Rejected++;
+            report.Rejections.Add("cover-malformed");
+            return;
+        }
+
+        await _store.SaveChannelCoverAsync(
+            evt.Channel,
+            evt.Id,
+            cover.ToJson().ToJsonString(),
+            cancellationToken).ConfigureAwait(false);
+
+        report.CoversApplied++;
+        ScheduleMediaFetch(evt, cancellationToken);
     }
 
     /// <summary>
@@ -594,7 +644,13 @@ public sealed class SyncChannelEvents
     /// </summary>
     private void ScheduleMediaFetch(SignedEvent evt, CancellationToken cancellationToken)
     {
-        if (_media is null || !string.Equals(evt.Type, EventTypes.PostCreate, StringComparison.Ordinal))
+        if (_media is null)
+        {
+            return;
+        }
+
+        if (!string.Equals(evt.Type, EventTypes.PostCreate, StringComparison.Ordinal)
+            && !string.Equals(evt.Type, EventTypes.ChannelCover, StringComparison.Ordinal))
         {
             return;
         }
@@ -1047,6 +1103,9 @@ public sealed class SyncReport
 
     /// <summary>Принятые манифесты владельца (AU-08).</summary>
     public int ManifestsApplied { get; set; }
+
+    /// <summary>Принятые обложки канала (§5.11, экран 06).</summary>
+    public int CoversApplied { get; set; }
 
     /// <summary>Запросы манифеста у провайдеров из DHT (§8.2, шаг 0).</summary>
     public int ManifestRequests { get; set; }

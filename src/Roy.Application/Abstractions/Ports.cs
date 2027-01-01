@@ -53,6 +53,12 @@ public interface ILocalStore
 
     Task SaveManifestAsync(ChannelManifest manifest, byte[] signature, CancellationToken cancellationToken = default);
 
+    /// <summary>Сохраняет обложку канала: событие и описание раздачи файла (§5.11).</summary>
+    Task SaveChannelCoverAsync(string channelId, string eventId, string attachmentJson, CancellationToken cancellationToken = default);
+
+    /// <summary>Обложка канала; null — обложки нет.</summary>
+    Task<ChannelCover?> LoadChannelCoverAsync(string channelId, CancellationToken cancellationToken = default);
+
     Task<ChannelManifest?> LoadManifestAsync(string channelId, CancellationToken cancellationToken = default);
 
     /// <summary>Подпись доверенного манифеста — признак конфликта равной эпохи (§5.4).</summary>

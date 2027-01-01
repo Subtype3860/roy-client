@@ -4,6 +4,16 @@ namespace Roy.Core.Protocol;
 
 public sealed record ManifestOwner(string Ed25519PublicKey, string X25519PublicKey);
 
+/// <summary>
+/// Обложка канала: отдельное событие channel.cover (§5.11, экран 06).
+/// В событии лежит описание раздачи файла обложки — сам файл передаётся только по P2P.
+/// </summary>
+public sealed record ChannelCover(
+    string ChannelId,
+    string EventId,
+    string AttachmentJson,
+    DateTimeOffset CreatedAt);
+
 public sealed record ManifestAuthor(string Ed25519PublicKey, string X25519PublicKey, string Role);
 
 public static class ManifestRoles

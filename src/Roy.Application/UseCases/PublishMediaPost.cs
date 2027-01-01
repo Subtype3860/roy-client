@@ -216,21 +216,7 @@ public sealed class PublishMediaPost
         byte[] photo,
         string name = "photo-1.webp",
         int pieceLength = MediaLimits.DefaultPieceLength)
-    {
-        var torrent = TorrentMetainfoBuilder.Build(name, [(name, photo)], pieceLength);
-
-        return new TorrentMetainfo(
-            ProtocolVersion.Current,
-            torrent.Name,
-            torrent.Infohash,
-            torrent.PieceLength,
-            torrent.RootHash,
-            torrent.Files.Select(f => new TorrentFileEntry(
-                f.Name,
-                f.Size,
-                Convert.ToHexString(f.PiecesRoot).ToLowerInvariant(),
-                Convert.ToBase64String(f.Pieces.SelectMany(p => p).ToArray()))).ToArray());
-    }
+        => MediaShareDescription.Describe(photo, name, pieceLength);
 
     private async Task<SignedEvent?> BuildEventAsync(
         Identity identity,
