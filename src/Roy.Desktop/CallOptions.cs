@@ -19,6 +19,9 @@ internal sealed record CallOptions(
     int TimeoutSeconds,
     string AdvertisedHost)
 {
+    /// <summary>Адреса STUN/TURN для прогона (CA-05).</summary>
+    public CallIceSettings Ice { get; init; } = CallIceSettings.Empty;
+
     /// <summary>Имя файла с приглашением в канал: его пишет вызывающий.</summary>
     public const string InviteFileName = "invite.txt";
 
@@ -131,6 +134,9 @@ internal sealed record CallOptions(
             frameRate,
             duration,
             timeout,
-            host);
+            host)
+        {
+            Ice = IceOptions.Parse(args, out _),
+        };
     }
 }

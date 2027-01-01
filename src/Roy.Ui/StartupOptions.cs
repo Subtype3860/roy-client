@@ -44,4 +44,7 @@ public static class StartupOptions
 
     /// <summary>Примечание платформенной головы о каталоге данных: показывается в строке состояния.</summary>
     public static string? DataRootNotice { get; set; }
+
+    /// <summary>Адреса STUN/TURN для звонка (CA-05): пусто — только прямые соединения.</summary>
+    public static string[] IceServers { get; set; } = [];
 }

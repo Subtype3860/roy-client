@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using Roy.Application.Abstractions;
+using Roy.Core.Calls;
 using Roy.Application.UseCases;
 using Roy.Infrastructure.Crypto;
 using Roy.Infrastructure.Calls;
@@ -92,6 +93,7 @@ internal static class CompositionRoot
 
         // Звонок 1:1: два медиа-слота, сигналинг по P2P-каналу (§5.10, CA-01…CA-08).
         var callAuthenticator = new CallSignalAuthenticator(vault, signer, store);
+        var ice = CallIceSettings.Parse(Roy.Ui.StartupOptions.IceServers, out _);
 
         var calls = new P2PCallService(
             transport,
@@ -101,7 +103,8 @@ internal static class CompositionRoot
             camera,
             microphone,
             speaker,
-            tracePath: Roy.Ui.StartupOptions.CallTracePath);
+            tracePath: Roy.Ui.StartupOptions.CallTracePath,
+            ice: ice);
         var callView = new CallViewModel(calls, store, store, camera, microphone);
 
         var feedViewModel = new FeedViewModel(

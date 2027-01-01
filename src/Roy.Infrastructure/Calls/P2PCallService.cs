@@ -28,6 +28,8 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     private readonly IPeerDirectory _peers;
     private readonly ICallHistoryStore _history;
     private readonly ICallSignalAuthenticator _authenticator;
+    private readonly CallIceSettings _ice;
+    private readonly RTCConfiguration _iceConfiguration;
     private readonly ICameraCapture _camera;
     private readonly IMicrophoneCapture _microphone;
     private readonly IAudioPlayback _speaker;
@@ -99,12 +101,15 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
         IMicrophoneCapture microphone,
         IAudioPlayback speaker,
         CallVideoProfile? profile = null,
-        string? tracePath = null)
+        string? tracePath = null,
+        CallIceSettings? ice = null)
     {
         _transport = transport;
         _peers = peers;
         _history = history;
         _authenticator = authenticator;
+        _ice = ice ?? CallIceSettings.Empty;
+        _iceConfiguration = CallIceConfiguration.Build(_ice);
         _camera = camera;
         _microphone = microphone;
         _speaker = speaker;
@@ -734,7 +739,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
     /// <summary>Создаёт два соединения звонка: отправитель и получатель (два слота).</summary>
     private async Task CreatePeersAsync()
     {
-        _sender = new WebRtcPeer();
+        _sender = new WebRtcPeer(_iceConfiguration);
         _sender.AddMediaTracks(MediaStreamStatusEnum.SendOnly);
         _sender.IceCandidateReady += (candidate, mid) =>
         {
@@ -744,7 +749,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             }
         };
 
-        _receiver = new WebRtcPeer();
+        _receiver = new WebRtcPeer(_iceConfiguration);
         _receiver.AddMediaTracks(MediaStreamStatusEnum.RecvOnly);
         _receiver.IceCandidateReady += (candidate, mid) =>
         {
@@ -1045,7 +1050,7 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             duration,
             Quality(),
             true,
-            session?.State == CallState.Failed ? "Связь не установлена." : null);
+            session?.State == CallState.Failed ? ConnectionErrorText() : null);
 
         _lastStatusAt = DateTimeOffset.UtcNow;
         StatusChanged?.Invoke(_status);
@@ -1055,6 +1060,15 @@ public sealed class P2PCallService : ICallService, IAsyncDisposable
             Trace($"state={_status.State} peer={_status.PeerName} video={_status.Video} mic={_status.MicrophoneEnabled}");
         }
     }
+
+    /// <summary>
+    /// Причина неудачной связи: без TURN соединение через NAT невозможно (CA-05),
+    /// и об этом сказано прямо, а не «связь не установлена».
+    /// </summary>
+    private string ConnectionErrorText()
+        => _ice.HasTurn
+            ? "Связь не установлена: TURN-сервер не ответил (CA-05)."
+            : "Связь не установлена: TURN не настроен, соединение через NAT невозможно (CA-05).";
 
     /// <summary>След звонка: состояния и счётчики медиа (§10.7).</summary>
     private void Trace(string line)

@@ -28,6 +28,13 @@ internal sealed class Program
             }
         }
 
+        // Адреса STUN/TURN для звонка (CA-05): без них соединение идёт напрямую.
+        var ice = IceOptions.Parse(args, out var rejectedIce);
+        foreach (var bad in rejectedIce)
+        {
+            Console.Error.WriteLine("Адрес ICE отброшен: " + bad);
+        }
+
         // Платформенная голова — точка сборки зависимостей (§10.5).
         Roy.Ui.App.ViewModelFactory = CompositionRoot.CreateMainWindowViewModel;
 
@@ -86,6 +93,8 @@ internal sealed class Program
                 Roy.Ui.StartupOptions.ScreenshotDelaySeconds = delay;
             }
         }
+
+        Roy.Ui.StartupOptions.IceServers = ice.Servers.ToArray();
 
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

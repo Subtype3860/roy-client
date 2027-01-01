@@ -21,11 +21,16 @@ public sealed class NetworkCallScenario : INetworkCallService
 {
     private readonly INetworkSyncTransport _transport;
     private readonly ICallSignalAuthenticator _authenticator;
+    private readonly SIPSorcery.Net.RTCConfiguration _iceConfiguration;
 
-    public NetworkCallScenario(INetworkSyncTransport transport, ICallSignalAuthenticator authenticator)
+    public NetworkCallScenario(
+        INetworkSyncTransport transport,
+        ICallSignalAuthenticator authenticator,
+        CallIceSettings? ice = null)
     {
         _transport = transport;
         _authenticator = authenticator;
+        _iceConfiguration = CallIceConfiguration.Build(ice ?? CallIceSettings.Empty);
     }
 
     public async Task<NetworkCallReport> RunAsync(
@@ -42,8 +47,8 @@ public sealed class NetworkCallScenario : INetworkCallService
         var sendSlot = isCaller ? CallSlots.ToCallee : CallSlots.ToCaller;
         var receiveSlot = isCaller ? CallSlots.ToCaller : CallSlots.ToCallee;
 
-        using var sender = new WebRtcPeer();
-        using var receiver = new WebRtcPeer();
+        using var sender = new WebRtcPeer(_iceConfiguration);
+        using var receiver = new WebRtcPeer(_iceConfiguration);
         sender.AddMediaTracks(MediaStreamStatusEnum.SendOnly);
         receiver.AddMediaTracks(MediaStreamStatusEnum.RecvOnly);
 
