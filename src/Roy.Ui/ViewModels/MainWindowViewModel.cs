@@ -154,6 +154,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (string.Equals(StartupOptions.Screen, "compose", StringComparison.OrdinalIgnoreCase))
         {
             await OpenComposeAsync().ConfigureAwait(true);
+
+            // Пример текста с опечаткой: подчёркивание и подсказки видно сразу (AC-12).
+            Compose.Text = "Во дворе на Садовой провалился асфальт. Машыны объезжают по дороге.";
+
+            // Показываем панель подсказок для первого опечатанного слова.
+            await Task.Delay(1200).ConfigureAwait(true);
+            Compose.Spell.SelectedIssue = Compose.Spell.Issues.FirstOrDefault();
         }
         else if (string.Equals(StartupOptions.Screen, "media", StringComparison.OrdinalIgnoreCase))
         {

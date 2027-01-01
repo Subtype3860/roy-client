@@ -9,6 +9,7 @@ using Roy.Infrastructure.Calls;
 using Roy.Platform.Abstractions;
 using Roy.Infrastructure.Media;
 using Roy.Infrastructure.Security;
+using Roy.Infrastructure.Spelling;
 using Roy.Infrastructure.Storage;
 using Roy.Infrastructure.Sync;
 using Roy.Infrastructure.Time;
@@ -77,7 +78,11 @@ internal static class CompositionRoot
 
         MainWindowViewModel? shell = null;
 
-        var comments = new CommentsViewModel(readComments, publishComment, () => shell?.BackToFeed());
+        // Проверка орфографии офлайн: словарь Hunspell ru_RU из ресурсов сборки (§6.11, SP-01).
+        var spellChecker = new HunspellSpellChecker(Path.Combine(AppContext.BaseDirectory, "Spelling"));
+        _ = spellChecker.EnsureLoadedAsync();
+
+        var comments = new CommentsViewModel(readComments, publishComment, spellChecker, () => shell?.BackToFeed());
         var channels = new ChannelsViewModel(
             acceptInvite,
             unsubscribe,
@@ -127,6 +132,7 @@ internal static class CompositionRoot
 
         var composeViewModel = new ComposeViewModel(
             publish,
+            spellChecker,
             async () => await feedViewModel.RefreshAsync().ConfigureAwait(true),
             () => shell?.BackToFeed());
 

@@ -3,6 +3,7 @@ using Roy.Core.Channels;
 using Roy.Core.Identity;
 using Roy.Core.Media;
 using Roy.Core.Protocol;
+using Roy.Core.Spelling;
 
 namespace Roy.Application.Abstractions;
 
@@ -182,6 +183,22 @@ public interface IMediaCache
     long UsedBytes { get; }
 }
 
+
+/// <summary>
+/// Проверка орфографии русского языка офлайн (§6.11, SP-01, AC-12).
+/// Текст не передаётся в сеть и не отправляется во внешние сервисы.
+/// </summary>
+public interface ISpellChecker
+{
+    /// <summary>Готов ли словарь: без него проверка не выполняется.</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>Находит опечатки в тексте с подсказками.</summary>
+    Task<IReadOnlyList<SpellIssue>> CheckAsync(string text, CancellationToken cancellationToken = default);
+
+    /// <summary>Подсказки для одного слова.</summary>
+    Task<IReadOnlyList<string>> SuggestAsync(string word, CancellationToken cancellationToken = default);
+}
 
 /// <summary>Время: системное для подписей и монотонное для receivedAt (§5.4).</summary>
 public interface IClock

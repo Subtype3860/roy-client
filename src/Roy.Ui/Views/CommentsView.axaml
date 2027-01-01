@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Roy.Ui.Controls"
              x:Class="Roy.Ui.Views.CommentsView">
 
     <Grid RowDefinitions="Auto,Auto,*,Auto">
@@ -37,9 +38,42 @@
             </ItemsControl>
         </ScrollViewer>
 
-        <StackPanel Grid.Row="3" Spacing="8" Margin="0,12,0,0">
-            <TextBox Text="{Binding Input}" AcceptsReturn="True" Height="90"
-                     FontSize="14" PlaceholderText="Ваш комментарий" />
+        <StackPanel Grid.Row="3" Spacing="6" Margin="0,12,0,0">
+            <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="10" Height="90">
+                <controls:SpellTextEditor Text="{Binding Input, Mode=TwoWay}"
+                                          Placeholder="Ваш комментарий"
+                                          Issues="{Binding Spell.Issues}"
+                                          SelectedIssue="{Binding Spell.SelectedIssue, Mode=TwoWay}"
+                                          EditorFontSize="14" />
+            </Border>
+
+            <TextBlock Text="{Binding Spell.StatusText}" Classes="muted" FontSize="12" />
+
+            <Border Classes="chip" IsVisible="{Binding Spell.HasSelection}" Padding="12,8">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="Aa" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Top" />
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="{Binding Spell.SelectedIssue.Word, StringFormat='Ошибка в слове: {0}'}"
+                                   Foreground="{StaticResource DangerBrush}" TextDecorations="Underline"
+                                   FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Text="Возможно, вы имели в виду" Classes="muted" FontSize="12" />
+                        <ItemsControl ItemsSource="{Binding Spell.SelectedIssue.Suggestions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
+                                        <TextBlock Text="{Binding}" FontSize="13" VerticalAlignment="Center" />
+                                        <Button Content="Заменить" FontSize="12" Padding="10,3" MinHeight="0"
+                                                Command="{Binding $parent[ItemsControl].DataContext.ReplaceSuggestionCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <StackPanel Orientation="Horizontal" Spacing="10">
                 <Button Content="Отправить" Command="{Binding SendCommand}" Classes="primary" />
                 <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"

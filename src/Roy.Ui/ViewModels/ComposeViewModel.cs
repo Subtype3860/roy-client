@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Roy.Application.Abstractions;
 using Roy.Application.UseCases;
 using Roy.Core.Limits;
+using Roy.Core.Spelling;
 
 namespace Roy.Ui.ViewModels;
 
@@ -29,11 +31,16 @@ public sealed partial class ComposeViewModel : ViewModelBase
     [ObservableProperty]
     private AttachmentItem? _editing;
 
-    public ComposeViewModel(PublishTextPost publish, Func<Task>? onPublished = null, Action? onCancel = null)
+    public ComposeViewModel(
+        PublishTextPost publish,
+        ISpellChecker spellChecker,
+        Func<Task>? onPublished = null,
+        Action? onCancel = null)
     {
         _publish = publish;
         _onPublished = onPublished;
         _onCancel = onCancel;
+        Spell = new SpellCheckSession(spellChecker);
 
         Editor = new MediaEditorViewModel
         {
@@ -43,6 +50,30 @@ public sealed partial class ComposeViewModel : ViewModelBase
     }
 
     public MediaEditorViewModel Editor { get; }
+
+    /// <summary>Проверка орфографии текста новости (CO-07, AC-12).</summary>
+    public SpellCheckSession Spell { get; }
+
+    /// <summary>Проверка орфографии запускается после изменения текста (SP-01).</summary>
+    partial void OnTextChanged(string value) => _ = Spell.ScheduleAsync(value);
+
+    /// <summary>Выбрано слово с опечаткой: показываем подсказки (AC-12).</summary>
+    [RelayCommand]
+    private void SelectIssue(SpellIssue issue) => Spell.SelectedIssue = issue;
+
+    /// <summary>«Заменить»: слово заменяется выбранным вариантом (AC-12).</summary>
+    [RelayCommand]
+    private void ReplaceSuggestion(string suggestion)
+    {
+        var issue = Spell.SelectedIssue;
+        if (issue is null || string.IsNullOrEmpty(suggestion))
+        {
+            return;
+        }
+
+        Text = SpellCheckSession.Replace(Text, issue, suggestion);
+        Spell.SelectedIssue = null;
+    }
 
     /// <summary>Вложения новости: до 5 фото и 1 видео (§4.4, CO-01).</summary>
     public ObservableCollection<AttachmentItem> Attachments { get; } = [];

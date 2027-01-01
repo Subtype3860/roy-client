@@ -22,6 +22,15 @@
     <PackageReference Include="Nethermind.Libp2p.Protocols.Yamux" Version="1.2.3" />
     <PackageReference Include="SIPSorcery" Version="11.0.1" />
     <PackageReference Include="SIPSorcery.VP9" Version="11.0.1" />
+    <PackageReference Include="WeCantSpell.Hunspell" Version="7.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Русский словарь Hunspell ru_RU: проверка орфографии работает офлайн (SP-01, AC-12). -->
+    <Content Include="Spelling\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Exclude>Spelling\**\*.cs</Exclude>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>

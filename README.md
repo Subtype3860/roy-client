@@ -73,6 +73,9 @@
 | §9.3 визуальный язык | `Roy.Ui/Theme/RoyTheme.axaml`, `RoyStyles.axaml` — бумага `#F3F0E8`, тёмный лес `#13241B`, оранжевый акцент `#FF4500`, ошибки `#B3261E`; знак и иконка — «Фирменный стиль» |
 | §9.6 адаптивная вёрстка: 600 dp и 1024 dp | `Roy.Ui/ViewModels/MainWindowViewModel.cs` (`ApplyLayout`), `Roy.Ui/Views/MainWindow.axaml` |
 | §9.7 макет медиаредактора в редакторе новости | `Roy.Ui/ViewModels/MediaEditorViewModel.cs`, `Roy.Ui/Views/MediaEditorPanel.axaml` |
+| §6.11, SP-01, CO-07, CM-06 проверка орфографии офлайн | `Roy.Core/Spelling/SpellTokenizer.cs`, `Roy.Infrastructure/Spelling/HunspellSpellChecker.cs` (Hunspell ru_RU), `Roy.Ui/Controls/SpellTextEditor.cs` — подчёркивание опечаток, подсказки и «Заменить» |
+| §5.7, MD-04…MD-06 квота хранилища и вытеснение | `Roy.Core/Media/MediaQuota.cs`, `Roy.Application/UseCases/MediaPolicyEngine.cs`, `Roy.Infrastructure/Storage/FileMediaCache.cs` |
+| §9.4, ST-01 экран «Хранилище» | `Roy.Ui/ViewModels/StorageViewModel.cs`, `Roy.Ui/Views/StorageView.axaml` (экран 05) |
 | §5.7 фото → статичный WebP, без метаданных | `Roy.Infrastructure/Media/SkiaMediaPipeline.cs`, `Roy.Core/Media/MediaLimits.cs` |
 | §5.8 структурная валидация WebP/WebM | `Roy.Core/Media/MediaValidator.cs` (собственный разбор RIFF и EBML) |
 | §4.4, AC-03 проверка целостности: куски и корневой хеш | `Roy.Core/Media/MediaPieceHasher.cs`, `TorrentMetainfoBuilder.cs` (BEP 52) |
@@ -583,6 +586,8 @@ dotnet run --project tests/Roy.Core.Tests
 | Concentus 2.2.3 (Opus) | BSD-3-Clause |
 | NAudio 3.4.0 (захват микрофона и вывод звука, WASAPI) | MIT |
 | ZXing.Net 0.16.10 (только тесты) | Apache-2.0 |
+| WeCantSpell.Hunspell 7.0.1 (проверка орфографии, управляемый движок) | MIT |
+| Словарь Hunspell `ru_RU` (`src/Roy.Infrastructure/Spelling`) | BSD-3-Clause, Alexander I. Lebedev — текст лицензии в `LICENSE-ru_RU.txt` |
 | MonoTorrent 3.0.2 (только тесты: эталон PoC) | MIT |
 | System.Security.Cryptography.ProtectedData | MIT |
 

@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Roy.Application.Abstractions;
 using Roy.Application.UseCases;
 using Roy.Core.Identity;
 using Roy.Core.Protocol;
+using Roy.Core.Spelling;
 
 namespace Roy.Ui.ViewModels;
 
@@ -30,11 +32,37 @@ public sealed partial class CommentsViewModel : ViewModelBase
     public CommentsViewModel(
         ReadComments readComments,
         PublishComment publishComment,
+        ISpellChecker spellChecker,
         Action? onClose = null)
     {
         _readComments = readComments;
         _publishComment = publishComment;
         _onClose = onClose;
+        Spell = new SpellCheckSession(spellChecker);
+    }
+
+    /// <summary>Проверка орфографии комментария (CM-06, AC-12).</summary>
+    public SpellCheckSession Spell { get; }
+
+    /// <summary>Проверка орфографии запускается после ввода комментария (SP-01).</summary>
+    partial void OnInputChanged(string value) => _ = Spell.ScheduleAsync(value);
+
+    /// <summary>Выбрано слово с опечаткой: показываем подсказки (AC-12).</summary>
+    [RelayCommand]
+    private void SelectIssue(SpellIssue issue) => Spell.SelectedIssue = issue;
+
+    /// <summary>«Заменить»: слово заменяется выбранным вариантом (AC-12).</summary>
+    [RelayCommand]
+    private void ReplaceSuggestion(string suggestion)
+    {
+        var issue = Spell.SelectedIssue;
+        if (issue is null || string.IsNullOrEmpty(suggestion))
+        {
+            return;
+        }
+
+        Input = SpellCheckSession.Replace(Input, issue, suggestion);
+        Spell.SelectedIssue = null;
     }
 
     public ObservableCollection<CommentRow> Items { get; } = [];
