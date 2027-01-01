@@ -101,7 +101,8 @@ public sealed class ReadFeed
                     effective,
                     suspicious,
                     CommentCount: commentCounts.GetValueOrDefault(stored.Event.Id),
-                    Media: ReadAttachments(stored.Event.Payload)));
+                    Media: ReadAttachments(stored.Event.Payload),
+                    AllowComments: CommentPolicy.AreAllowed(stored.Event.Payload)));
             }
         }
 

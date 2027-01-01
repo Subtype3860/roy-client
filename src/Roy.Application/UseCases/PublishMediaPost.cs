@@ -45,16 +45,36 @@ public sealed class PublishMediaPost
         IReadOnlyList<byte[]> photos,
         CancellationToken cancellationToken = default,
         int pieceLength = MediaLimits.DefaultPieceLength)
-        => RunAsync(text, photos.Select(photo => new MediaSource(photo)).ToArray(), cancellationToken, pieceLength);
+        => RunAsync(text, photos.Select(photo => new MediaSource(photo)).ToArray(), true, cancellationToken, pieceLength);
+
+    /// <summary>Публикация новости с фото и закрытыми комментариями (CM-03).</summary>
+    public Task<PublishMediaResult> RunAsync(
+        string text,
+        IReadOnlyList<byte[]> photos,
+        bool allowComments,
+        CancellationToken cancellationToken = default,
+        int pieceLength = MediaLimits.DefaultPieceLength)
+        => RunAsync(text, photos.Select(photo => new MediaSource(photo)).ToArray(), allowComments, cancellationToken, pieceLength);
 
     /// <summary>
     /// Публикация новости с фото и правками кадра (§5.8, ME-01…ME-05):
     /// правка применяется к исходнику до конвертации, поэтому в ленту попадает
     /// именно то изображение, которое собрал пользователь.
     /// </summary>
+    public Task<PublishMediaResult> RunAsync(
+        string text,
+        IReadOnlyList<MediaSource> sources,
+        CancellationToken cancellationToken = default,
+        int pieceLength = MediaLimits.DefaultPieceLength)
+        => RunAsync(text, sources, true, cancellationToken, pieceLength);
+
+    /// <summary>
+    /// Публикация новости с фото, правками кадра и закрытыми комментариями (CM-03).
+    /// </summary>
     public async Task<PublishMediaResult> RunAsync(
         string text,
         IReadOnlyList<MediaSource> sources,
+        bool allowComments,
         CancellationToken cancellationToken = default,
         int pieceLength = MediaLimits.DefaultPieceLength)
     {
@@ -152,13 +172,13 @@ public sealed class PublishMediaPost
             files.Add((attachment, converted.Photo));
         }
 
-        var signed = await BuildEventAsync(identity, manifest, text, attachments, includePreviews: true, cancellationToken)
+        var signed = await BuildEventAsync(identity, manifest, text, attachments, allowComments, includePreviews: true, cancellationToken)
             .ConfigureAwait(false);
 
         if (signed is null)
         {
             // Превью не влезают в событие: публикуется описание раздачи без превью (§4.4).
-            signed = await BuildEventAsync(identity, manifest, text, attachments, includePreviews: false, cancellationToken)
+            signed = await BuildEventAsync(identity, manifest, text, attachments, allowComments, includePreviews: false, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -223,6 +243,7 @@ public sealed class PublishMediaPost
         ChannelManifest manifest,
         string text,
         IReadOnlyList<MediaAttachment> attachments,
+        bool allowComments,
         bool includePreviews,
         CancellationToken cancellationToken)
     {
@@ -251,7 +272,7 @@ public sealed class PublishMediaPost
             Body = new JsonObject
             {
                 ["text"] = text,
-                ["allowComments"] = true,
+                ["allowComments"] = allowComments,
                 ["media"] = media,
             },
         };

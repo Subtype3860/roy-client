@@ -13,7 +13,8 @@ public sealed record FeedItem(
     DateTimeOffset EffectiveCreatedAt,
     bool SuspiciousTime,
     int CommentCount,
-    IReadOnlyList<MediaAttachment>? Media = null)
+    IReadOnlyList<MediaAttachment>? Media = null,
+    bool AllowComments = true)
 {
     public string TimeLabel => CreatedAt.ToLocalTime().ToString("d MMM yyyy, HH:mm");
 

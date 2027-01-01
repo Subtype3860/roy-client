@@ -66,6 +66,14 @@ public sealed class PublishComment
             throw new InvalidOperationException("Комментарий запрещён: устройство не входит в состав авторов.");
         }
 
+        // Комментарии к новости может закрыть её автор (CM-03): запрет подписан
+        // вместе с текстом новости, поэтому его нельзя обойти на устройстве.
+        var post = await _store.LoadEventAsync(postId, cancellationToken).ConfigureAwait(false);
+        if (!CommentPolicy.AreAllowed(post?.Event.Payload))
+        {
+            throw new InvalidOperationException("Комментарии к этой новости закрыты автором (CM-03).");
+        }
+
         var evt = new ChannelEvent
         {
             Type = EventTypes.PostComment,

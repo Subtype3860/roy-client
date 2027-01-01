@@ -29,13 +29,32 @@ public sealed class PublishTextPost
 
     /// <summary>Публикация в собственном канале устройства.</summary>
     public Task<SignedEvent> RunAsync(string text, CancellationToken cancellationToken = default)
-        => PublishAsync(text, null, cancellationToken);
+        => PublishAsync(text, null, true, cancellationToken);
+
+    /// <summary>
+    /// Публикация с закрытыми комментариями (CM-03): автор может запретить комментарии
+    /// к своей новости, запрет подписывается вместе с текстом.
+    /// </summary>
+    public Task<SignedEvent> RunAsync(string text, bool allowComments, CancellationToken cancellationToken = default)
+        => PublishAsync(text, null, allowComments, cancellationToken);
 
     /// <summary>Публикация в канале, где устройство состоит автором (AU-02).</summary>
     public Task<SignedEvent> RunInChannelAsync(string text, string channelId, CancellationToken cancellationToken = default)
-        => PublishAsync(text, channelId, cancellationToken);
+        => PublishAsync(text, channelId, true, cancellationToken);
 
-    private async Task<SignedEvent> PublishAsync(string text, string? channelId, CancellationToken cancellationToken)
+    /// <summary>Публикация в канале автора с закрытыми комментариями (CM-03).</summary>
+    public Task<SignedEvent> RunInChannelAsync(
+        string text,
+        string channelId,
+        bool allowComments,
+        CancellationToken cancellationToken = default)
+        => PublishAsync(text, channelId, allowComments, cancellationToken);
+
+    private async Task<SignedEvent> PublishAsync(
+        string text,
+        string? channelId,
+        bool allowComments,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -75,7 +94,7 @@ public sealed class PublishTextPost
             Body = new JsonObject
             {
                 ["text"] = text,
-                ["allowComments"] = true,
+                ["allowComments"] = allowComments,
             },
         };
 

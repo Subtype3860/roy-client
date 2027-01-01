@@ -29,6 +29,13 @@ public sealed partial class CommentsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isEmpty = true;
 
+    /// <summary>
+    /// Разрешено ли писать комментарии: автор новости может закрыть их (CM-03).
+    /// При закрытых комментариях поле ввода скрывается, список остаётся доступным.
+    /// </summary>
+    [ObservableProperty]
+    private bool _canComment = true;
+
     public CommentsViewModel(
         ReadComments readComments,
         PublishComment publishComment,
@@ -74,11 +81,12 @@ public sealed partial class CommentsViewModel : ViewModelBase
         private set => SetProperty(ref _postText, value);
     }
 
-    public async Task OpenAsync(string channelId, string postId, string postText)
+    public async Task OpenAsync(string channelId, string postId, string postText, bool allowComments = true)
     {
         _channelId = channelId;
         _postId = postId;
         PostText = postText;
+        CanComment = allowComments;
         await RefreshAsync().ConfigureAwait(true);
     }
 
@@ -99,6 +107,12 @@ public sealed partial class CommentsViewModel : ViewModelBase
     private async Task SendAsync()
     {
         ErrorMessage = null;
+
+        if (!CanComment)
+        {
+            ErrorMessage = "Комментарии к этой новости закрыты автором (CM-03).";
+            return;
+        }
         try
         {
             await _publishComment.RunInChannelAsync(_postId, Input, _channelId).ConfigureAwait(true);

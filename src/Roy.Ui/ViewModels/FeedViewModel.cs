@@ -12,7 +12,7 @@ namespace Roy.Ui.ViewModels;
 public sealed partial class FeedViewModel : ViewModelBase
 {
     private readonly ReadFeed _readFeed;
-    private readonly Func<string, string, string, Task>? _openComments;
+    private readonly Func<string, string, string, bool, Task>? _openComments;
     private readonly Func<MediaAttachment, WebmPlayerViewModel>? _playerFactory;
 
     [ObservableProperty]
@@ -27,7 +27,7 @@ public sealed partial class FeedViewModel : ViewModelBase
 
     public FeedViewModel(
         ReadFeed readFeed,
-        Func<string, string, string, Task>? openComments = null,
+        Func<string, string, string, bool, Task>? openComments = null,
         Func<MediaAttachment, WebmPlayerViewModel>? playerFactory = null)
     {
         _readFeed = readFeed;
@@ -90,7 +90,7 @@ public sealed partial class FeedViewModel : ViewModelBase
     private Task OpenCommentsAsync(PostItem item)
         => _openComments is null
             ? Task.CompletedTask
-            : _openComments(item.ChannelId, item.EventId, item.Text);
+            : _openComments(item.ChannelId, item.EventId, item.Text, item.AllowComments);
 }
 
 /// <summary>Пост в ленте: текст, автор, время и цвет идентикона (§9.2).</summary>
@@ -114,6 +114,9 @@ public sealed class PostItem
 
     public required int CommentCount { get; init; }
 
+    /// <summary>Разрешены ли комментарии к новости (CM-03).</summary>
+    public required bool AllowComments { get; init; }
+
     /// <summary>Встроенный плеер видео (PL-01); null — видео в посте нет.</summary>
     public WebmPlayerViewModel? Player { get; set; }
 
@@ -133,6 +136,7 @@ public sealed class PostItem
         SuspiciousTime = item.SuspiciousTime,
         AccentColor = AccentFor(item.AuthorFingerprint),
         CommentCount = item.CommentCount,
+        AllowComments = item.AllowComments,
     };
 
     /// <summary>Идентикон identicon-v1 считается из публичного ключа автора (§1.3).</summary>

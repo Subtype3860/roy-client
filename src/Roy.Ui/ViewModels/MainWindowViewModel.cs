@@ -231,6 +231,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         {
             await OpenCoverDemoAsync().ConfigureAwait(true);
         }
+        else if (string.Equals(StartupOptions.Screen, "comments", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenCommentsDemoAsync().ConfigureAwait(true);
+        }
         else if (string.Equals(StartupOptions.Screen, "chat", StringComparison.OrdinalIgnoreCase))
         {
             await OpenChatDemoAsync().ConfigureAwait(true);
@@ -408,6 +412,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         }
 
         await OpenChannelAsync(Feed.MyChannelId).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Демонстрация закрытых комментариев (--screen=comments, CM-03): автор публикует
+    /// новость с запретом комментариев, экран показывает, что поле ввода скрыто.
+    /// </summary>
+    private async Task OpenCommentsDemoAsync()
+    {
+        Compose.AllowComments = false;
+        Compose.Text = "Новость с закрытыми комментариями: автор запретил их в редакторе.";
+        await Compose.PublishCommand.ExecuteAsync(null).ConfigureAwait(true);
+
+        await Feed.RefreshAsync().ConfigureAwait(true);
+
+        var item = Feed.Items.FirstOrDefault();
+        if (item is null)
+        {
+            StatusText = "Лента пуста: экран комментариев показывать не к чему.";
+            return;
+        }
+
+        await Comments.OpenAsync(item.ChannelId, item.EventId, item.Text, item.AllowComments).ConfigureAwait(true);
+        ShowComments();
+        StatusText = "Комментарии закрыты автором: поле ввода скрыто (CM-03).";
     }
 
     /// <summary>

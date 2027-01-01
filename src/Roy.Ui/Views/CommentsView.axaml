@@ -38,7 +38,12 @@
             </ItemsControl>
         </ScrollViewer>
 
-        <StackPanel Grid.Row="3" Spacing="6" Margin="0,12,0,0">
+        <!-- Комментарии закрыты автором новости (CM-03): поле ввода скрывается. -->
+        <Border Grid.Row="3" Classes="card" IsVisible="{Binding !CanComment}" Margin="0,12,0,0" Padding="12">
+            <TextBlock Text="Комментарии к этой новости закрыты автором." Classes="muted" TextWrapping="Wrap" />
+        </Border>
+
+        <StackPanel Grid.Row="3" Spacing="6" Margin="0,12,0,0" IsVisible="{Binding CanComment}">
             <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="10" Height="90">
                 <controls:SpellTextEditor Text="{Binding Input, Mode=TwoWay}"

@@ -190,9 +190,9 @@ public static class AppComposition
 
         var feedViewModel = new FeedViewModel(
             feed,
-            async (channelId, postId, postText) =>
+            async (channelId, postId, postText, allowComments) =>
             {
-                await comments.OpenAsync(channelId, postId, postText).ConfigureAwait(true);
+                await comments.OpenAsync(channelId, postId, postText, allowComments).ConfigureAwait(true);
                 shell?.ShowComments();
             },
             playerSource.Create);

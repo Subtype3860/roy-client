@@ -557,6 +557,27 @@ public sealed class SyncChannelEvents
             return;
         }
 
+        // Комментарий к новости с закрытыми комментариями не принимается и не
+        // ретранслируется: запрет подписан вместе с новостью (CM-03).
+        if (string.Equals(evt.Type, EventTypes.PostComment, StringComparison.Ordinal))
+        {
+            var postId = evt.Payload["postId"]?.GetValue<string>();
+            if (string.IsNullOrEmpty(postId))
+            {
+                report.Rejected++;
+                report.Rejections.Add("comment-malformed");
+                return;
+            }
+
+            var post = await _store.LoadEventAsync(postId, cancellationToken).ConfigureAwait(false);
+            if (!CommentPolicy.AreAllowed(post?.Event.Payload))
+            {
+                report.Rejected++;
+                report.Rejections.Add("comment-disabled");
+                return;
+            }
+        }
+
         var decision = await EvaluateAsync(evt, cancellationToken).ConfigureAwait(false);
         switch (decision)
         {
@@ -584,6 +605,13 @@ public sealed class SyncChannelEvents
         if (decision is InboundDecision.Accepted or InboundDecision.AcceptedNotDisplayed)
         {
             await RequestMissingParentsAsync(evt, cancellationToken).ConfigureAwait(false);
+
+            // Новость с закрытыми комментариями снимает ранее принятые комментарии (CM-03).
+            if (string.Equals(evt.Type, EventTypes.PostCreate, StringComparison.Ordinal)
+                && !CommentPolicy.AreAllowed(evt.Payload))
+            {
+                await _store.DeleteCommentsAsync(evt.Channel, evt.Id, cancellationToken).ConfigureAwait(false);
+            }
 
             if (string.Equals(evt.Type, EventTypes.ChannelCover, StringComparison.Ordinal))
             {

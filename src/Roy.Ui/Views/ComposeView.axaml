@@ -5,7 +5,7 @@
              x:Class="Roy.Ui.Views.ComposeView">
 
     <Grid>
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" MaxWidth="720" HorizontalAlignment="Stretch">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" MaxWidth="720" HorizontalAlignment="Stretch">
 
             <TextBlock Grid.Row="0" Text="{StaticResource ComposeTitle}" Classes="h1" Margin="0,0,0,14" />
 
@@ -45,14 +45,18 @@
                 </StackPanel>
             </Border>
 
-            <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="10" Margin="0,16,0,0">
+            <!-- Комментарии к новости можно закрыть (CM-03): признак подписывается вместе с текстом. -->
+            <CheckBox Grid.Row="4" Content="Разрешить комментарии" IsChecked="{Binding AllowComments, Mode=TwoWay}"
+                      Margin="0,14,0,0" />
+
+            <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="10" Margin="0,16,0,0">
                 <Button Content="＋ Фото" Command="{Binding AddPhotoCommand}" />
                 <Button Content="＋ Видео" Command="{Binding AddVideoCommand}" />
                 <Button Content="{StaticResource Publish}" Command="{Binding PublishCommand}" Classes="primary" MinHeight="40" />
                 <Button Content="{StaticResource Cancel}" Command="{Binding CancelCommand}" MinHeight="40" />
             </StackPanel>
 
-            <ItemsControl Grid.Row="4" ItemsSource="{Binding Attachments}" Margin="0,12,0,0">
+            <ItemsControl Grid.Row="6" ItemsSource="{Binding Attachments}" Margin="0,12,0,0">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border Classes="card" Margin="0,0,0,8">

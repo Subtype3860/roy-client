@@ -70,6 +70,7 @@
 | §5.11 сегменты журнала и указатели в DHT | `Roy.Core/Protocol/Cbor.cs`, `JournalSegment.cs`, `SegmentTorrent.cs`, `Roy.Application/UseCases/JournalSegments.cs` — канонический CBOR, торрент v2, Kademlia |
 | §4.3, §10.5 платформенные головы и общая сборка | `src/Roy.App/AppComposition.cs`, `src/Roy.Android/`, `src/Roy.Ios/`, `src/Roy.Desktop/CompositionRoot.cs` |
 | CM-01…CM-03 комментарии | `Roy.Application/UseCases/PublishComment.cs`, `ReadComments.cs` |
+| CM-03 запрет комментариев автором | `Roy.Core/Channels/CommentPolicy.cs`, `Roy.Application/UseCases/SyncChannelEvents.cs` — признак `allowComments` подписан вместе с новостью, комментарий к закрытой новости не принимается |
 | §5.3 домен подписи типа события | `Roy.Core/Protocol/EventModel.cs` (`SignatureDomain.ForEvent`) |
 | §5.6 локальное хранилище | `Roy.Infrastructure/Storage/LiteDbLocalStore.cs` |
 | §9.3 визуальный язык | `Roy.Ui/Theme/RoyTheme.axaml`, `RoyStyles.axaml` — бумага `#F3F0E8`, тёмный лес `#13241B`, оранжевый акцент `#FF4500`, ошибки `#B3261E`; знак и иконка — «Фирменный стиль» |

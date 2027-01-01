@@ -85,6 +85,12 @@ public interface ILocalStore
     /// <summary>Событие по идентификатору — для проверки эквивокации (§5.3).</summary>
     Task<StoredEvent?> LoadEventAsync(string eventId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Удаляет комментарии к новости: автор закрыл комментарии (CM-03).
+    /// Комментарии, пришедшие раньше новости, снимаются с публикации.
+    /// </summary>
+    Task DeleteCommentsAsync(string channelId, string postId, CancellationToken cancellationToken = default);
+
     /// <summary>Помечает ранее сохранённые события автора как архив после исключения (AU-05).</summary>
     Task ArchiveAuthorEventsAsync(string channelId, string author, CancellationToken cancellationToken = default);
 

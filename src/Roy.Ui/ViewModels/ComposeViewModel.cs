@@ -26,6 +26,13 @@ public sealed partial class ComposeViewModel : ViewModelBase
     [ObservableProperty]
     private string? _errorMessage;
 
+    /// <summary>
+    /// Разрешены ли комментарии к новости (CM-03): автор может закрыть их,
+    /// признак подписывается вместе с текстом новости.
+    /// </summary>
+    [ObservableProperty]
+    private bool _allowComments = true;
+
     /// <summary>Открыт медиаредактор (§9.7: панель экрана «Новая новость»).</summary>
     [ObservableProperty]
     private bool _isEditorOpen;
@@ -201,7 +208,7 @@ public sealed partial class ComposeViewModel : ViewModelBase
             if (photos.Length > 0 && _publishMedia is not null)
             {
                 // Публикация с фото: правки кадра применяются до конвертации (ME-01…ME-05).
-                var result = await _publishMedia.RunAsync(Text, photos).ConfigureAwait(true);
+                var result = await _publishMedia.RunAsync(Text, photos, AllowComments).ConfigureAwait(true);
                 if (!result.Published)
                 {
                     ErrorMessage = result.Error;
@@ -210,7 +217,7 @@ public sealed partial class ComposeViewModel : ViewModelBase
             }
             else
             {
-                await _publish.RunAsync(Text).ConfigureAwait(true);
+                await _publish.RunAsync(Text, AllowComments).ConfigureAwait(true);
             }
 
             Text = string.Empty;

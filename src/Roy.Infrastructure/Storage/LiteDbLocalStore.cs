@@ -375,6 +375,37 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
             doc.Archived));
     }
 
+    /// <summary>
+    /// Удаляет комментарии к новости: автор закрыл комментарии (CM-03).
+    /// Комментарии лежат в общей коллекции событий, поэтому снимаются с публикации
+    /// только те из них, что ссылаются на указанную новость.
+    /// </summary>
+    public Task DeleteCommentsAsync(string channelId, string postId, CancellationToken cancellationToken = default)
+    {
+        var comments = Events.FindAll()
+            .Where(doc => string.Equals(doc.ChannelId, channelId, StringComparison.Ordinal)
+                && string.Equals(doc.Type, EventTypes.PostComment, StringComparison.Ordinal))
+            .ToList();
+
+        foreach (var doc in comments)
+        {
+            var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
+            if (payload is null)
+            {
+                continue;
+            }
+
+            if (!string.Equals(payload["postId"]?.GetValue<string>(), postId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            Events.Delete(doc.Id);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task<IReadOnlyList<string>> LoadParentIdsAsync(
         string channelId,
         string eventId,
