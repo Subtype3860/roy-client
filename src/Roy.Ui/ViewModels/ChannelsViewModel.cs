@@ -23,6 +23,7 @@ public sealed partial class ChannelsViewModel : ViewModelBase
     private readonly ILocalStore _store;
     private readonly IIdentityVault _vault;
     private readonly Action? _onClose;
+    private readonly Action<string>? _onOpenChannel;
 
     [ObservableProperty]
     private string _inviteLink = string.Empty;
@@ -50,7 +51,8 @@ public sealed partial class ChannelsViewModel : ViewModelBase
         BlockChannel blocks,
         ILocalStore store,
         IIdentityVault vault,
-        Action? onClose = null)
+        Action? onClose = null,
+        Action<string>? onOpenChannel = null)
     {
         _acceptInvite = acceptInvite;
         _unsubscribe = unsubscribe;
@@ -61,7 +63,12 @@ public sealed partial class ChannelsViewModel : ViewModelBase
         _store = store;
         _vault = vault;
         _onClose = onClose;
+        _onOpenChannel = onOpenChannel;
     }
+
+    /// <summary>Открыть карточку канала (экран 06).</summary>
+    [RelayCommand]
+    private void OpenChannel(ChannelRow row) => _onOpenChannel?.Invoke(row.ChannelId);
 
     public ObservableCollection<ChannelRow> Subscriptions { get; } = [];
 

@@ -46,6 +46,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         MediaPipelineViewModel mediaPipeline,
         CallViewModel call,
         StorageViewModel storage,
+        ChannelViewModel channel,
+        BlockedViewModel blocked,
         ICallService calls,
         SyncChannelEvents sync,
         NetworkBootstrap network,
@@ -66,6 +68,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         MediaPipeline = mediaPipeline;
         Call = call;
         Storage = storage;
+        Channel = channel;
+        Blocked = blocked;
         CurrentView = feed;
     }
 
@@ -89,6 +93,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>Экран «Хранилище»: лимит кэша, занятое место и переключатели передач (ST-01, MD-11).</summary>
     public StorageViewModel Storage { get; }
+
+    /// <summary>Экран «Канал»: описание, авторы, новости и блокировка (экран 06, 09).</summary>
+    public ChannelViewModel Channel { get; }
+
+    /// <summary>Экран «Заблокированные»: скрытые каналы и разблокировка (экран 10).</summary>
+    public BlockedViewModel Blocked { get; }
 
     /// <summary>Подпись кнопки синхронизации: в компактной раскладке — коротко (§9.6).</summary>
     public string SyncButtonLabel => ShowNavigation ? "Синхронизация" : "⟳";
@@ -150,6 +160,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (string.Equals(StartupOptions.Screen, "storage", StringComparison.OrdinalIgnoreCase))
         {
             await OpenStorageAsync().ConfigureAwait(true);
+        }
+        else if (string.Equals(StartupOptions.Screen, "blocked", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenBlockedAsync().ConfigureAwait(true);
+        }
+        else if (string.Equals(StartupOptions.Screen, "channel", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenChannelAsync(Feed.MyChannelId).ConfigureAwait(true);
         }
         else if (string.Equals(StartupOptions.Screen, "compose", StringComparison.OrdinalIgnoreCase))
         {
@@ -289,6 +307,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         CurrentView = Call;
         StatusText = "Звонок 1:1: выбор собеседника, входящие вызовы, видео и звук.";
+    }
+
+    /// <summary>Карточка канала: описание, авторы, новости и лист блокировки (экран 06, 09).</summary>
+    [RelayCommand]
+    private async Task OpenChannelAsync(string channelId)
+    {
+        await Channel.OpenAsync(channelId).ConfigureAwait(true);
+        CurrentView = Channel;
+        StatusText = "Канал: описание, авторы и последние новости.";
+    }
+
+    /// <summary>Экран «Заблокированные» (экран 10).</summary>
+    [RelayCommand]
+    private async Task OpenBlockedAsync()
+    {
+        await Blocked.RefreshAsync().ConfigureAwait(true);
+        CurrentView = Blocked;
+        StatusText = "Заблокированные каналы и авторы: скрыто только на этом устройстве.";
     }
 
     /// <summary>Экран «Хранилище»: лимит кэша, занятое место и переключатели передач (ST-01, MD-04).</summary>

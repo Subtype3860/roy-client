@@ -92,7 +92,8 @@ internal static class CompositionRoot
             blocks,
             store,
             vault,
-            () => shell?.BackToFeed());
+            () => shell?.BackToFeed(),
+            channelId => shell?.OpenChannelCommand.Execute(channelId));
         var team = new TeamViewModel(store, vault, createAuthorInvite, () => shell?.BackToFeed());
         var identity = new IdentityViewModel(exportIdentity, importIdentity, vault, () => shell?.BackToFeed());
         var mediaPipelineView = new MediaPipelineViewModel(
@@ -100,6 +101,17 @@ internal static class CompositionRoot
             publishMedia,
             () => DemoImageFactory.CreateSamplePng());
         var storageView = new StorageViewModel(mediaPolicy, mediaCache);
+
+        // Экраны «Канал» (06) и «Заблокированные» (10) по макетам design/.
+        var channelView = new ChannelViewModel(
+            store,
+            vault,
+            feed,
+            unsubscribe,
+            blocks,
+            mediaPolicy,
+            () => shell?.BackToFeed());
+        var blockedView = new BlockedViewModel(store, blocks, mediaPolicy, () => shell?.BackToFeed());
 
         // Модули захвата и вывода: платформенные адаптеры с запасными источниками (§4.2, §4.3).
         var camera = CreateCamera();
@@ -147,6 +159,8 @@ internal static class CompositionRoot
             mediaPipelineView,
             callView,
             storageView,
+            channelView,
+            blockedView,
             calls,
             sync,
             network,

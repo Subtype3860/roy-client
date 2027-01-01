@@ -91,7 +91,7 @@ public sealed class FileMediaCache : IMediaCache
         }
     }
 
-    public void Track(string mediaId, MediaKind kind, long totalBytes, long receivedBytes)
+    public void Track(string mediaId, MediaKind kind, long totalBytes, long receivedBytes, string channelId = "")
     {
         lock (_gate)
         {
@@ -104,7 +104,11 @@ public sealed class FileMediaCache : IMediaCache
                 totalBytes,
                 current?.BytesUploaded ?? 0,
                 current?.LastAccessUtc ?? _clock.UtcNow,
-                current?.Active ?? false);
+                current?.Active ?? false)
+            {
+                ChannelId = string.IsNullOrEmpty(channelId) ? current?.ChannelId ?? string.Empty : channelId,
+            };
+
             RefreshEntry(mediaId);
         }
     }
@@ -189,6 +193,36 @@ public sealed class FileMediaCache : IMediaCache
         }
     }
 
+    public long RemoveChannel(string channelId)
+    {
+        lock (_gate)
+        {
+            var victims = _entries.Values
+                .Where(entry => string.Equals(entry.ChannelId, channelId, StringComparison.Ordinal))
+                .ToList();
+
+            long freed = 0;
+            foreach (var victim in victims)
+            {
+                var directory = Path.Combine(_root, Sanitize(victim.MediaId));
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, recursive: true);
+                }
+
+                freed += victim.SizeBytes;
+                _entries.Remove(victim.MediaId);
+            }
+
+            if (victims.Count > 0)
+            {
+                SaveIndex();
+            }
+
+            return freed;
+        }
+    }
+
     /// <summary>Пересчитывает объём записи по диску и сохраняет индекс.</summary>
     private void RefreshEntry(string mediaId)
     {
@@ -204,7 +238,10 @@ public sealed class FileMediaCache : IMediaCache
             current?.BytesTotal ?? 0,
             current?.BytesUploaded ?? 0,
             _clock.UtcNow,
-            current?.Active ?? false);
+            current?.Active ?? false)
+        {
+            ChannelId = current?.ChannelId ?? string.Empty,
+        };
 
         SaveIndex();
     }
@@ -240,9 +277,13 @@ public sealed class FileMediaCache : IMediaCache
                 var uploaded = value["bytesUploaded"]?.GetValue<long>() ?? 0;
                 var lastAccess = value["lastAccessUtc"]?.GetValue<DateTimeOffset>() ?? _clock.UtcNow;
                 var active = value["active"]?.GetValue<bool>() ?? false;
+                var channelId = value["channelId"]?.GetValue<string>() ?? string.Empty;
 
                 _entries[mediaId] = new MediaCacheEntry(
-                    mediaId, kind, size, received, total, uploaded, lastAccess, active);
+                    mediaId, kind, size, received, total, uploaded, lastAccess, active)
+                {
+                    ChannelId = channelId,
+                };
             }
         }
         catch (JsonException)
@@ -267,6 +308,7 @@ public sealed class FileMediaCache : IMediaCache
                 ["bytesUploaded"] = entry.BytesUploaded,
                 ["lastAccessUtc"] = entry.LastAccessUtc,
                 ["active"] = entry.Active,
+                ["channelId"] = entry.ChannelId,
             };
         }
 

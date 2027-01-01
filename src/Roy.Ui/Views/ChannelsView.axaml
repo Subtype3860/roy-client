@@ -64,15 +64,18 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Border Classes="card">
-                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
                                     <StackPanel Grid.Column="0" Spacing="4">
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
                                         <TextBlock Text="{Binding ShortId}" Classes="muted" FontSize="12" />
                                     </StackPanel>
-                                    <Button Grid.Column="1" Content="Заблокировать"
+                                    <Button Grid.Column="1" Content="Открыть"
+                                            Command="{Binding $parent[ItemsControl].DataContext.OpenChannelCommand}"
+                                            CommandParameter="{Binding}" VerticalAlignment="Center" />
+                                    <Button Grid.Column="2" Content="Заблокировать"
                                             Command="{Binding $parent[ItemsControl].DataContext.BlockCommand}"
                                             CommandParameter="{Binding}" VerticalAlignment="Center" />
-                                    <Button Grid.Column="2" Content="Отписаться"
+                                    <Button Grid.Column="3" Content="Отписаться"
                                             Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeCommand}"
                                             CommandParameter="{Binding}" VerticalAlignment="Center" />
                                 </Grid>

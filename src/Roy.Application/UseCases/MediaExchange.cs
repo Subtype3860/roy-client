@@ -61,7 +61,7 @@ public sealed class MediaExchange
             pieceCount);
 
         // Учёт записи: вид, объём и прогресс — для «Хранилища» и порядка вытеснения (MD-11).
-        _cache.Track(mediaId, kind, content.LongLength, content.LongLength);
+        _cache.Track(mediaId, kind, content.LongLength, content.LongLength, channelId);
 
         await _network.PublishMessageAsync(
             new SyncMessage(SyncMessageKinds.Media, channelId, BuildOffer(offer)),
@@ -87,7 +87,7 @@ public sealed class MediaExchange
             await _policy.ApplyQuotaAsync(offer.Size, cancellationToken).ConfigureAwait(false);
         }
 
-        _cache.Track(offer.MediaId, kind, offer.Size, 0);
+        _cache.Track(offer.MediaId, kind, offer.Size, 0, channelId);
 
         // Активная загрузка не вытесняется, пока идёт приём (MD-05).
         _cache.SetActive(offer.MediaId, true);

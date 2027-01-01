@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roy.Ui.Views.BlockedView">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
+
+        <TextBlock Grid.Row="0" Text="Заблокированные" Classes="h1" Margin="0,0,0,8" />
+
+        <TextBlock Grid.Row="1"
+                   Text="Скрыты только на этом устройстве — другие читатели их по-прежнему видят."
+                   Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14" />
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
+            <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="40" />
+            <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="40" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="3">
+            <StackPanel MaxWidth="860" HorizontalAlignment="Stretch">
+
+                <Border Classes="card">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                        <Border Grid.Column="0" Width="44" Height="44" CornerRadius="10"
+                                Background="{StaticResource OrangeSoftBrush}">
+                            <TextBlock Text="⊘" FontSize="20" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Foreground="{StaticResource DangerBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Заблокировано каналов" Classes="muted" FontSize="12" />
+                            <TextBlock Text="{Binding BlockedChannelsCount}" FontSize="20" FontWeight="SemiBold" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Освобождено" Classes="muted" FontSize="12" />
+                            <TextBlock Text="{Binding FreedText}" FontSize="16" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <ItemsControl ItemsSource="{Binding Blocked}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                                        <StackPanel Grid.Column="0" Spacing="2">
+                                            <TextBlock Text="{Binding Name}" FontSize="15" TextWrapping="Wrap" />
+                                            <TextBlock Classes="muted" FontSize="12">
+                                                <Run Text="{Binding KindLabel}" />
+                                                <Run Text=" · заблокирован" />
+                                                <Run Text="{Binding TimeLabel}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Разблокировать" VerticalAlignment="Center"
+                                                Command="{Binding $parent[ItemsControl].DataContext.UnblockCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="Список пуст" Classes="muted" FontSize="12"
+                                   IsVisible="{Binding !Blocked.Count}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Что происходит при блокировке" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="Не показывается в ленте и комментариях" FontSize="13" />
+                        <TextBlock Text="Медиа не скачивается и не раздаётся" FontSize="13" />
+                        <TextBlock Text="Личные сообщения от авторов скрыты" FontSize="13" />
+                        <TextBlock Text="Скачанные файлы удалены" FontSize="13" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding StatusMessage}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+
+                <Border Background="{StaticResource OrangeSoftBrush}" CornerRadius="12" Padding="16">
+                    <TextBlock FontSize="12" TextWrapping="Wrap"
+                               Text="Разблокировать можно в любой момент. Если вы были подписаны, канал вернётся в ленту, а медиа скачается заново при появлении сидов." />
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+    </Grid>
+</UserControl>

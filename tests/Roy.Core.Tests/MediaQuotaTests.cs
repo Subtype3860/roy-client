@@ -179,6 +179,26 @@ public sealed class MediaQuotaTests : IDisposable
     }
 
     [Fact]
+    public void Удаление_файлов_канала_освобождает_только_его_файлы()
+    {
+        var cache = new FileMediaCache(Path.Combine(_root, "cache-channel"));
+
+        cache.SaveFile("a", new byte[100]);
+        cache.Track("a", MediaKind.Video, 100, 100, "channel-a");
+        cache.SaveFile("b", new byte[200]);
+        cache.Track("b", MediaKind.Photo, 200, 200, "channel-b");
+
+        Assert.Equal(300, cache.UsedBytes);
+
+        var freed = cache.RemoveChannel("channel-a");
+
+        Assert.Equal(100, freed);
+        Assert.Equal(200, cache.UsedBytes);
+        Assert.Single(cache.ListEntries());
+        Assert.Equal("b", cache.ListEntries()[0].MediaId);
+    }
+
+    [Fact]
     public async Task Политика_хранилища_вытесняет_по_лимиту_и_хранит_настройки()
     {
         var ct = TestContext.Current.CancellationToken;

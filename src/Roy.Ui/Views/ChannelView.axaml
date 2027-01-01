@@ -1,0 +1,127 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roy.Ui.Views.ChannelView">
+
+    <Grid>
+
+    <Grid RowDefinitions="Auto,Auto,*">
+
+        <TextBlock Grid.Row="0" Text="Канал" Classes="h1" Margin="0,0,0,14" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
+            <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="40" />
+            <Button Content="Заблокировать" Command="{Binding OpenBlockSheetCommand}" MinHeight="40"
+                    Foreground="{StaticResource DangerBrush}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2">
+            <StackPanel MaxWidth="860" HorizontalAlignment="Stretch">
+
+                <Border Classes="card">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                        <Border Grid.Column="0" Width="56" Height="56" CornerRadius="12"
+                                Background="{Binding AccentColor}" />
+                        <StackPanel Grid.Column="1" Spacing="5">
+                            <TextBlock Text="{Binding Name}" FontFamily="Georgia" FontSize="20"
+                                       FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Description}" FontSize="13" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding StatsText}" Classes="muted" FontSize="12" />
+                            <TextBlock Text="{Binding EpochText}" Classes="muted" FontSize="12" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,12">
+                    <Button Content="{Binding SubscribeLabel}" Command="{Binding ToggleSubscriptionCommand}"
+                            Classes="primary" MinHeight="40" />
+                    <TextBlock Text="{Binding StatusMessage}" Classes="muted" FontSize="12"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Авторы канала" FontWeight="SemiBold" FontSize="15" />
+                        <ItemsControl ItemsSource="{Binding Authors}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                                        <StackPanel Grid.Column="0" Spacing="2">
+                                            <TextBlock Text="{Binding ShortKey}" FontSize="13" />
+                                            <TextBlock Text="{Binding RoleLabel}" Classes="muted" FontSize="12" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Classes="chip" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding RoleLabel}" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Последние новости" FontWeight="SemiBold" FontSize="15" />
+                        <ItemsControl ItemsSource="{Binding Posts}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,6">
+                                        <Border Grid.Column="0" Width="26" Height="26" CornerRadius="7"
+                                                Background="{Binding AccentColor}" VerticalAlignment="Top" />
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <TextBlock Text="{Binding AuthorLabel}" Classes="muted" FontSize="12" />
+                                            <TextBlock Text="{Binding Text}" FontSize="14" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding TimeLabel}" Classes="muted" FontSize="11" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{StaticResource OrangeSoftBrush}" CornerRadius="12" Padding="16">
+                    <TextBlock Text="Посты подписаны ключами авторов и канала." FontSize="12" TextWrapping="Wrap" />
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+    </Grid>
+
+    <!-- Лист блокировки канала (экран 09). -->
+    <Border Background="#77000000" Padding="24" IsVisible="{Binding IsBlockSheetOpen}">
+        <Border Classes="card" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel Spacing="12">
+                <TextBlock Text="Заблокировать канал?" Classes="h1" FontSize="20" />
+                <TextBlock Text="{Binding Name}" Classes="muted" FontSize="13" />
+
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Посты и комментарии канала исчезнут из ленты и обсуждений."
+                               FontSize="13" TextWrapping="Wrap" />
+                    <TextBlock Text="Приложение перестанет скачивать и раздавать медиа канала."
+                               FontSize="13" TextWrapping="Wrap" />
+                    <TextBlock Text="Диалоги с авторами канала будут скрыты. Это действие только на вашем устройстве."
+                               FontSize="13" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="Удалить скачанные файлы" FontSize="14" />
+                        <TextBlock Text="{Binding CacheSizeText, StringFormat='{}{0} на этом устройстве'}"
+                                   Classes="muted" FontSize="12" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding DeleteFilesOnBlock}"
+                                  OnContent="Вкл" OffContent="Выкл" VerticalAlignment="Center" />
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                    <Button Content="Отмена" Command="{Binding CloseBlockSheetCommand}" />
+                    <Button Content="Заблокировать" Command="{Binding BlockCommand}" Classes="primary"
+                            Foreground="{StaticResource ForestBrush}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+    </Grid>
+</UserControl>

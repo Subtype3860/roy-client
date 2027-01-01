@@ -22,8 +22,11 @@ public sealed record MediaCacheEntry(
     long BytesTotal,
     long BytesUploaded,
     DateTimeOffset LastAccessUtc,
-    bool Active)
+    bool Active,
+    string ChannelId = "")
 {
+    /// <summary>Канал-источник: нужен, чтобы удалить файлы заблокированного канала (MD-12).</summary>
+    public string ChannelId { get; init; } = ChannelId;
     /// <summary>Файл получен целиком.</summary>
     public bool IsComplete => BytesTotal > 0 && BytesReceived >= BytesTotal;
 

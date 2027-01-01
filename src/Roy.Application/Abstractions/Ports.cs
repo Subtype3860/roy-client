@@ -157,7 +157,7 @@ public interface IMediaCache
     /// Регистрирует или обновляет запись кэша: вид медиа, полный объём и полученный объём.
     /// Это основа статистики «Хранилища» (MD-11) и порядка вытеснения (MD-05).
     /// </summary>
-    void Track(string mediaId, MediaKind kind, long totalBytes, long receivedBytes);
+    void Track(string mediaId, MediaKind kind, long totalBytes, long receivedBytes, string channelId = "");
 
     /// <summary>
     /// Отмечает активный просмотр или активную загрузку: такие записи не вытесняются (MD-05).
@@ -178,6 +178,12 @@ public interface IMediaCache
 
     /// <summary>Полное удаление записи: файл, куски и учёт (MD-05, MD-12).</summary>
     bool Remove(string mediaId);
+
+    /// <summary>
+    /// Удаляет все файлы канала: раздача прекращается, освободившееся место
+    /// возвращается в квоту (MD-12, AC-11). Возвращает освобождённый объём.
+    /// </summary>
+    long RemoveChannel(string channelId);
 
     /// <summary>Суммарный объём занятого кэша, байт.</summary>
     long UsedBytes { get; }

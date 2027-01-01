@@ -155,6 +155,19 @@ public sealed class MediaPolicyEngine
         return report with { Evicted = evicted };
     }
 
+    /// <summary>Объём скачанных файлов канала на устройстве, байт.</summary>
+    public long GetChannelBytes(string channelId)
+        => _cache.ListEntries()
+            .Where(entry => string.Equals(entry.ChannelId, channelId, StringComparison.Ordinal))
+            .Sum(entry => entry.SizeBytes);
+
+    /// <summary>
+    /// Удаляет все скачанные файлы канала: раздача прекращается, место освобождается
+    /// (MD-12, AC-11). Возвращает освобождённый объём.
+    /// </summary>
+    public long RemoveChannelFiles(string channelId)
+        => _cache.RemoveChannel(channelId);
+
     /// <summary>
     /// Разрешена ли передача по текущим условиям сети и питания (MD-06).
     /// null — передача разрешена, иначе — понятная причина приостановки.
