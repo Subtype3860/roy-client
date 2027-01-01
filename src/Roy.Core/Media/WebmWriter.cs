@@ -34,6 +34,12 @@ public sealed class WebmWriter
     private const int ClusterTimecodeId = 0xE7;
     private const int SimpleBlockId = 0xA3;
 
+    /// <summary>
+    /// Предел размаха кластера, мс: смещение блока внутри кластера хранится
+    /// в 16 битах, поэтому кластер не может быть длиннее получаса.
+    /// </summary>
+    private const int MaxClusterSpanMs = 30_000;
+
     private readonly List<Frame> _frames = [];
     private readonly int _width;
     private readonly int _height;
@@ -186,10 +192,16 @@ public sealed class WebmWriter
             current.Clear();
         }
 
-        foreach (var frame in _frames)
+        // Кадры и звуковые пакеты идут в контейнере по времени: дорожки
+        // переплетаются, иначе звук оказывается позже видео.
+        foreach (var frame in _frames.OrderBy(frame => frame.TimestampMs))
         {
-            // Новый кластер начинается с ключевого кадра видео.
-            if (current.Count > 0 && frame.Track == 1 && frame.IsKeyFrame)
+            // Новый кластер начинается с опорного кадра видео и не растёт
+            // дальше предела смещения блока (16 бит).
+            var startsCluster = frame.Track == 1 && frame.IsKeyFrame;
+            var tooFar = current.Count > 0 && frame.TimestampMs - clusterStart > MaxClusterSpanMs;
+
+            if (current.Count > 0 && (startsCluster || tooFar))
             {
                 Flush();
             }

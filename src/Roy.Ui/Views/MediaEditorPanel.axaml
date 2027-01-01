@@ -17,8 +17,8 @@
 
         <StackPanel IsVisible="{Binding IsVideo}" Spacing="4">
             <TextBlock Text="Обрезка по времени" FontSize="13" />
-            <Slider Minimum="0" Maximum="30" Value="{Binding TrimStart}" />
-            <Slider Minimum="0" Maximum="30" Value="{Binding TrimEnd}" />
+            <Slider Minimum="0" Maximum="{Binding SourceDuration}" Value="{Binding TrimStart}" />
+            <Slider Minimum="0" Maximum="{Binding SourceDuration}" Value="{Binding TrimEnd}" />
             <TextBlock Text="{Binding TrimLabel}" Classes="muted" FontSize="12" />
         </StackPanel>
 

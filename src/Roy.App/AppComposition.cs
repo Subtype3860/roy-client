@@ -81,7 +81,10 @@ public static class AppComposition
         // Правка кадра фотографии: кадрирование, поворот и масштаб (ME-01…ME-05).
         var photoEditor = new SkiaPhotoEditor();
 
-        var publishMedia = new PublishMediaPost(store, vault, signer, clock, mediaConverter, mediaExchange, photoEditor);
+        // Конвейер видео: исходник всегда перекодируется в WebM — VP9 и Opus (§5.7).
+        var videoPipeline = new WebmVideoPipeline();
+
+        var publishMedia = new PublishMediaPost(store, vault, signer, clock, mediaConverter, mediaExchange, photoEditor, videoPipeline);
 
         // Обложка канала: отдельное событие channel.cover (§5.11, экран 06).
         var publishCover = new PublishChannelCover(store, vault, signer, clock, mediaConverter, mediaExchange);
@@ -229,7 +232,8 @@ public static class AppComposition
             directMessaging,
             services.Tray,
             mediaExchange,
-            demoCoverImage: () => DemoImageFactory.CreateSamplePng(1200, 400));
+            demoCoverImage: () => DemoImageFactory.CreateSamplePng(1200, 400),
+            demoVideo: () => DemoVideoFactory.CreateSampleWebm(640, 360, 60));
 
         return shell;
     }

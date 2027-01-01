@@ -143,15 +143,53 @@ public sealed partial class ComposeViewModel : ViewModelBase
         }
 
         var file = picked[0];
+
+        // Исходник проверяется до открытия редактора (§5.8, шаг 2, ME-07):
+        // неподдерживаемый или повреждённый файл в редактор не попадает.
+        var sourceCheck = MediaValidator.ValidateVideoSource(file.Content);
+        if (!sourceCheck.Accepted)
+        {
+            ErrorMessage = sourceCheck.Error ?? "Файл не прошёл проверку.";
+            return;
+        }
+
+        var duration = ReadDuration(file.Content);
+
         Attachments.Add(new AttachmentItem
         {
             Id = Guid.NewGuid().ToString("N"),
             Name = file.Name,
             Content = file.Content,
             IsVideo = true,
-            TrimEnd = 30,
-            Duration = 30,
+            TrimEnd = duration,
+            Duration = duration,
         });
+    }
+
+    /// <summary>
+    /// Длительность ролика по контейнеру WebM (§5.7): редактор показывает
+    /// настоящую длительность файла, а не условные тридцать секунд.
+    ///
+    /// Длительность не обрезается до трёх минут молча: ролик длиннее
+    /// публикуется только после обрезки пользователем (MD-17).
+    /// </summary>
+    private static double ReadDuration(byte[] content)
+    {
+        var demuxer = new WebmDemuxer();
+        if (!demuxer.TryStart(content))
+        {
+            return 30;
+        }
+
+        demuxer.Append(content);
+        var timeline = demuxer.Build();
+
+        if (timeline.DurationMs <= 0)
+        {
+            return 30;
+        }
+
+        return timeline.DurationMs / 1000d;
     }
 
     /// <summary>Выбор файла системным диалогом; без диалога вложение остаётся макетом.</summary>
@@ -200,15 +238,30 @@ public sealed partial class ComposeViewModel : ViewModelBase
         ErrorMessage = null;
         try
         {
-            var photos = Attachments
-                .Where(a => !a.IsVideo && a.Content is not null)
-                .Select(a => new MediaSource(a.Content!, a.ToEdit()))
-                .ToArray();
+            var sources = new List<MediaSource>();
 
-            if (photos.Length > 0 && _publishMedia is not null)
+            foreach (var attachment in Attachments)
             {
-                // Публикация с фото: правки кадра применяются до конвертации (ME-01…ME-05).
-                var result = await _publishMedia.RunAsync(Text, photos, AllowComments).ConfigureAwait(true);
+                if (attachment.Content is null)
+                {
+                    continue;
+                }
+
+                if (attachment.IsVideo)
+                {
+                    // Видео: обрезка по времени и отключение звука (ME-04).
+                    sources.Add(new MediaSource(attachment.Content, attachment.ToVideoEdit()));
+                    continue;
+                }
+
+                // Фото: правки кадра применяются до конвертации (ME-01…ME-05).
+                sources.Add(new MediaSource(attachment.Content, attachment.ToEdit()));
+            }
+
+            if (sources.Count > 0 && _publishMedia is not null)
+            {
+                // Публикация с медиа: фото и видео идут одним пакетом (§5.7).
+                var result = await _publishMedia.RunAsync(Text, sources, AllowComments).ConfigureAwait(true);
                 if (!result.Published)
                 {
                     ErrorMessage = result.Error;

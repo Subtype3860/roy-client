@@ -178,6 +178,30 @@ public interface IPhotoEditor
     byte[]? Apply(byte[] source, MediaEdit edit);
 }
 
+/// <summary>
+/// Результат конвертации видео (§5.7): готовый файл WebM с VP9 и, если был,
+/// аудиодорожкой Opus.
+/// </summary>
+public sealed record VideoConversionResult(
+    bool Converted,
+    string? Error,
+    byte[]? Content,
+    int Width,
+    int Height,
+    long DurationMs,
+    bool HasAudio);
+
+/// <summary>
+/// Конвейер конвертации видео (§5.7, MD-02, MD-15): исходник всегда
+/// перекодируется в WebM — видеодорожка VP9, аудиодорожка Opus, не длиннее
+/// 180 секунд, до 1080p и 30 fps. Проверка исходника и результата — по §5.8.
+/// </summary>
+public interface IVideoPipeline
+{
+    /// <summary>Конвертирует исходное видео в WebM по профилю публикации.</summary>
+    VideoConversionResult ConvertVideo(byte[] source, VideoEdit? edit = null);
+}
+
 /// <summary>Файл, выбранный пользователем для вложения в новость (§9.7).</summary>
 public sealed record PickedFile(string Name, byte[] Content);
 

@@ -11,8 +11,17 @@ namespace Roy.Infrastructure.Media;
 /// </summary>
 public static class DemoVideoFactory
 {
-    /// <summary>Собирает ролик: меняющийся кадр, каждые 30 кадров — опорный.</summary>
-    public static byte[] CreateSampleWebm(int width = 640, int height = 360, int frames = 30, int frameRate = 30)
+    /// <summary>
+    /// Собирает ролик: меняющийся кадр, каждые 30 кадров — опорный.
+    /// Шаг меток времени задаётся отдельно: так готовится длинный ролик
+    /// для проверки обрезки (MD-17).
+    /// </summary>
+    public static byte[] CreateSampleWebm(
+        int width = 640,
+        int height = 360,
+        int frames = 30,
+        int frameRate = 30,
+        int stepMs = 0)
     {
         var codec = new VP9Codec(800, 8, 30, 1);
         var writer = new WebmWriter(width, height, frameRate);
@@ -31,7 +40,8 @@ public static class DemoVideoFactory
             }
 
             var encoded = codec.EncodeVideo(width, height, raw, VideoPixelFormatsEnum.Bgra, VideoCodecsEnum.VP9);
-            writer.WriteVideoFrame(encoded, index * 1000 / frameRate, isKeyFrame: index % 30 == 0);
+            var timestamp = stepMs > 0 ? index * stepMs : index * 1000 / frameRate;
+            writer.WriteVideoFrame(encoded, timestamp, isKeyFrame: index % 30 == 0);
         }
 
         return writer.ToArray();

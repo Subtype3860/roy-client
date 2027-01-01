@@ -45,11 +45,27 @@ public sealed record MediaEdit(
     }
 }
 
+/// <summary>
+/// Правка видео (§5.8, ME-04): обрезка по времени и отключение звука.
+/// Границы обрезки — миллисекунды от начала ролика; EndMs = 0 — до конца файла.
+/// </summary>
+public sealed record VideoEdit(long StartMs, long EndMs, bool Muted)
+{
+    /// <summary>Правка без изменений: файл не трогаем.</summary>
+    public static VideoEdit None { get; } = new(0, 0, false);
+}
+
 /// <summary>Исходник вложения с правкой кадра: байты файла и параметры правки.</summary>
-public sealed record MediaSource(byte[] Content, MediaEdit Edit)
+public sealed record MediaSource(byte[] Content, MediaEdit Edit, VideoEdit? Video = null)
 {
     public MediaSource(byte[] content)
         : this(content, MediaEdit.None)
+    {
+    }
+
+    /// <summary>Исходник видео: правка кадра и правка времени.</summary>
+    public MediaSource(byte[] content, VideoEdit video)
+        : this(content, MediaEdit.None, video)
     {
     }
 }

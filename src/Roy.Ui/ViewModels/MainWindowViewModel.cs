@@ -19,6 +19,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly DirectMessaging _direct;
     private readonly ITrayIcon? _tray;
     private readonly Func<byte[]>? _demoCoverImage;
+    private readonly Func<byte[]>? _demoVideo;
 
     /// <summary>Собственный отпечаток: им отличают себя от собеседников.</summary>
     private string _ownFingerprint = string.Empty;
@@ -67,11 +68,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         DirectMessaging direct,
         ITrayIcon? tray = null,
         MediaExchange? media = null,
-        Func<byte[]>? demoCoverImage = null)
+        Func<byte[]>? demoCoverImage = null,
+        Func<byte[]>? demoVideo = null)
     {
         _tray = tray;
         _media = media;
         _demoCoverImage = demoCoverImage;
+        _demoVideo = demoVideo;
         _bootstrap = bootstrap;
         _sync = sync;
         _network = network;
@@ -234,6 +237,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (string.Equals(StartupOptions.Screen, "comments", StringComparison.OrdinalIgnoreCase))
         {
             await OpenCommentsDemoAsync().ConfigureAwait(true);
+        }
+        else if (string.Equals(StartupOptions.Screen, "video", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenVideoDemoAsync().ConfigureAwait(true);
         }
         else if (string.Equals(StartupOptions.Screen, "chat", StringComparison.OrdinalIgnoreCase))
         {
@@ -436,6 +443,45 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         await Comments.OpenAsync(item.ChannelId, item.EventId, item.Text, item.AllowComments).ConfigureAwait(true);
         ShowComments();
         StatusText = "Комментарии закрыты автором: поле ввода скрыто (CM-03).";
+    }
+
+    /// <summary>
+    /// Демонстрация публикации видео (--screen=video): ролик конвертируется
+    /// в WebM (VP9 и Opus) и публикуется в ленту, файл раздаётся только по P2P.
+    /// </summary>
+    private async Task OpenVideoDemoAsync()
+    {
+        if (_demoVideo is not null)
+        {
+            var duration = 2d;
+
+            Compose.Attachments.Add(new AttachmentItem
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = "demo-video.webm",
+                Content = _demoVideo(),
+                IsVideo = true,
+                TrimEnd = duration,
+                Duration = duration,
+            });
+
+            Compose.Text = "Ролик в ленте: WebM, VP9 и Opus, файл передаётся только по P2P (§5.7).";
+            await Compose.PublishCommand.ExecuteAsync(null).ConfigureAwait(true);
+        }
+
+        await Feed.RefreshAsync().ConfigureAwait(true);
+
+        // Ролик сразу играет: кадр декодирует встроенный плеер (PL-01).
+        foreach (var item in Feed.Items)
+        {
+            if (item.Player is { } player)
+            {
+                player.TogglePlayPauseCommand.Execute(null);
+                break;
+            }
+        }
+
+        StatusText = "Видео опубликовано: конвертация в WebM, раздача только по P2P (MD-02).";
     }
 
     /// <summary>

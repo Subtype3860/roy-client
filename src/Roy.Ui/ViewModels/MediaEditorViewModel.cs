@@ -293,6 +293,15 @@ public sealed partial class AttachmentItem : ObservableObject
         CropRight,
         CropBottom);
 
+    /// <summary>
+    /// Параметры правки времени для видео (ME-04): обрезка начала и конца
+    /// и отключение звука. Границы — миллисекунды от начала ролика.
+    /// </summary>
+    public VideoEdit ToVideoEdit() => new(
+        (long)(TrimStart * 1000),
+        (long)(TrimEnd * 1000),
+        Muted);
+
     public string KindLabel => IsVideo ? "Видео" : "Фото";
 
     /// <summary>Итог правок одной строкой.</summary>

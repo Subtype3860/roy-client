@@ -21,6 +21,7 @@ public sealed class PublishMediaPost
     private readonly IMediaPipeline _pipeline;
     private readonly MediaExchange? _exchange;
     private readonly IPhotoEditor? _editor;
+    private readonly IVideoPipeline? _video;
 
     public PublishMediaPost(
         ILocalStore store,
@@ -29,7 +30,8 @@ public sealed class PublishMediaPost
         IClock clock,
         IMediaPipeline pipeline,
         MediaExchange? exchange = null,
-        IPhotoEditor? editor = null)
+        IPhotoEditor? editor = null,
+        IVideoPipeline? video = null)
     {
         _store = store;
         _vault = vault;
@@ -38,6 +40,7 @@ public sealed class PublishMediaPost
         _pipeline = pipeline;
         _exchange = exchange;
         _editor = editor;
+        _video = video;
     }
 
     public Task<PublishMediaResult> RunAsync(
@@ -88,9 +91,17 @@ public sealed class PublishMediaPost
             return new PublishMediaResult(false, $"Текст длиннее {ProtocolLimits.MaxPostTextChars} символов (§4.4).");
         }
 
-        if (sources.Count > ProtocolLimits.MaxPhotosPerPost)
+        // В посте не больше пяти фото и одного видео (§4.4, ME-01).
+        var photos = sources.Count(source => source.Video is null);
+        if (photos > ProtocolLimits.MaxPhotosPerPost)
         {
             return new PublishMediaResult(false, $"Не больше {ProtocolLimits.MaxPhotosPerPost} фото в посте (§4.4).");
+        }
+
+        var videos = sources.Count(source => source.Video is not null);
+        if (videos > ProtocolLimits.MaxVideosPerPost)
+        {
+            return new PublishMediaResult(false, $"Не больше {ProtocolLimits.MaxVideosPerPost} видео в посте (§4.4).");
         }
 
         // Личный канал и манифест нужны для подписи события: без них публикация невозможна.
@@ -109,6 +120,43 @@ public sealed class PublishMediaPost
             // Правка кадра применяется к исходнику до конвертации (ME-01…ME-05).
             var source = sources[index].Content;
             var edit = sources[index].Edit;
+
+            // Видео: свой конвейер (§5.7, MD-02, MD-15) — WebM, VP9 и Opus.
+            if (sources[index].Video is not null)
+            {
+                if (_video is null)
+                {
+                    return new PublishMediaResult(false, "Публикация видео на этой платформе пока не подключена.");
+                }
+
+                var convertedVideo = _video.ConvertVideo(source, sources[index].Video);
+                if (!convertedVideo.Converted || convertedVideo.Content is null)
+                {
+                    return new PublishMediaResult(
+                        false,
+                        $"Видео не опубликовано: {convertedVideo.Error ?? "конвертация не удалась"}");
+                }
+
+                var videoMetainfo = DescribeShare(convertedVideo.Content, "video-1.webm", pieceLength);
+                var videoAttachment = new MediaAttachment(
+                    Guid.NewGuid().ToString("N"),
+                    MediaKinds.Video,
+                    MediaLimits.MimeWebM,
+                    convertedVideo.Width,
+                    convertedVideo.Height,
+                    convertedVideo.DurationMs,
+                    convertedVideo.Content.LongLength,
+                    MediaCodecs.VideoVp9,
+                    convertedVideo.HasAudio ? MediaCodecs.AudioOpus : null,
+                    videoMetainfo,
+                    Hashing.Sha256Hex(convertedVideo.Content),
+                    null,
+                    null);
+
+                attachments.Add(videoAttachment);
+                files.Add((videoAttachment, convertedVideo.Content));
+                continue;
+            }
 
             if (_editor is not null && !edit.IsEmpty)
             {
@@ -218,13 +266,18 @@ public sealed class PublishMediaPost
                 continue;
             }
 
+            // Видео и фото различаются в учёте: видео вытесняется раньше (MD-05).
+            var kind = string.Equals(attachment.Kind, MediaKinds.Video, StringComparison.Ordinal)
+                ? MediaKind.Video
+                : MediaKind.Photo;
+
             await _exchange.ShareAsync(
                 identity.ChannelId,
                 metainfo.Infohash,
                 content,
                 (int)metainfo.PieceLength,
                 cancellationToken,
-                MediaKind.Photo).ConfigureAwait(false);
+                kind).ConfigureAwait(false);
         }
     }
 

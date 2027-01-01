@@ -145,6 +145,82 @@ public static class MediaValidator
             info.AudioTracks == 1 ? audioCodec : null);
     }
 
+    /// <summary>
+    /// Проверка исходника видео до открытия редактора (§5.8, шаг 2, SC-01):
+    /// контейнер читается, видеодорожка одна, кодек известен встроенному декодеру.
+    ///
+    /// Пределы публикации (180 с, 200 МБ, 30 fps, 1080p) к исходнику не применяются:
+    /// их проверяет результат конвертации, а длинный ролик пользователь обрезает
+    /// сам, иначе публикация не продолжается (MD-17).
+    /// </summary>
+    public static MediaValidationResult ValidateVideoSource(byte[] data)
+    {
+        if (data.Length > MediaLimits.MaxVideoSourceBytes)
+        {
+            return Rejected($"Исходный файл больше {MediaLimits.MaxVideoSourceBytes / (1024 * 1024)} МБ.");
+        }
+
+        if (!WebMFormat.TryRead(data, out var info))
+        {
+            return Rejected("Файл не является корректным WebM: повреждена структура EBML.");
+        }
+
+        if (info.VideoTracks == 0)
+        {
+            return Rejected("В файле нет видеодорожки.");
+        }
+
+        var codec = NormalizeCodec(info.VideoCodec);
+        if (!string.Equals(codec, MediaCodecs.VideoVp9, StringComparison.Ordinal))
+        {
+            return Rejected(
+                $"Видеокодек {info.VideoCodec} встроенным декодером не читается: поддерживается только VP9 в WebM.");
+        }
+
+        if (info.DurationMs > MediaLimits.MaxVideoSourceDurationMs)
+        {
+            return Rejected(
+                $"Исходный ролик длиннее {MediaLimits.MaxVideoSourceDurationMs / 60_000} мин: выберите отрезок короче.");
+        }
+
+        // Лишние дорожки, главы и вложения при конвертации удаляются (MD-16).
+        var notes = new List<string>();
+        if (info.VideoTracks > 1)
+        {
+            notes.Add("лишние видеодорожки");
+        }
+
+        if (info.AudioTracks > 1)
+        {
+            notes.Add("лишние аудиодорожки");
+        }
+
+        if (info.SubtitleTracks > 0)
+        {
+            notes.Add("субтитры");
+        }
+
+        if (info.HasChapters)
+        {
+            notes.Add("главы");
+        }
+
+        if (info.HasAttachments)
+        {
+            notes.Add("вложения");
+        }
+
+        return new MediaValidationResult(
+            true,
+            null,
+            info.Width,
+            info.Height,
+            info.DurationMs,
+            codec,
+            null,
+            notes);
+    }
+
     private static MediaValidationResult Rejected(string error) => new(false, error);
 
     /// <summary>Кодек EBML к короткому имени профиля: V_VP9 → vp9, A_OPUS → opus.</summary>

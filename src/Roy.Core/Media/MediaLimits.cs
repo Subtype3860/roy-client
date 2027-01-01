@@ -39,6 +39,18 @@ public static class MediaLimits
     /// <summary>Предел по частоте кадров видео: 30 fps (§5.7).</summary>
     public const int MaxVideoFrameRate = 30;
 
+    /// <summary>
+    /// Предел размера исходного видео до открытия редактора: 1 ГБ (§5.8, шаг 2).
+    /// Предел публикации (200 МБ) относится к готовому файлу, а не к исходнику.
+    /// </summary>
+    public const long MaxVideoSourceBytes = 1024L * 1024 * 1024;
+
+    /// <summary>
+    /// Предел длительности исходного видео до открытия редактора: час (§5.8, шаг 2).
+    /// Ролик длиннее трёх минут публикуется только после обрезки пользователем (MD-17).
+    /// </summary>
+    public const long MaxVideoSourceDurationMs = 3_600_000;
+
     /// <summary>Единственный допустимый формат фото.</summary>
     public const string MimeWebP = "image/webp";
 
