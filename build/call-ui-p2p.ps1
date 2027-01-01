@@ -13,7 +13,7 @@
     и снимает экраны обоих окон (§9.2, экраны 11–12).
 
 .PARAMETER Exe
-    Путь к Roy.Desktop.exe. По умолчанию — сборка в src/Roy.Desktop/bin/Debug.
+    Путь к исполняемому файлу приложения. По умолчанию — сборка в src/Roy.Desktop/bin/Debug.
 
 .PARAMETER Artifacts
     Каталог для следов звонка и снимков экрана. По умолчанию — docs/artifacts/call-ui.
@@ -39,7 +39,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
 if (-not $Exe) {
-    $Exe = Join-Path $repo 'src\Roy.Desktop\bin\Debug\net10.0\Roy.Desktop.exe'
+    $Exe = Join-Path $repo 'src\Roy.Desktop\bin\Debug\net10.0\Roy.exe'
 }
 if (-not (Test-Path $Exe)) {
     throw "Не найден исполняемый файл: $Exe"

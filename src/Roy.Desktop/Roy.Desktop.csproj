@@ -4,6 +4,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Roy.Desktop</RootNamespace>
+    <!-- Имя исполняемого файла одинаково на всех платформах: Roy.exe, Roy, Roy.app. -->
+    <AssemblyName>Roy</AssemblyName>
     <Description>Настольная голова клиента (Windows, Linux, macOS).</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>roy.ico</ApplicationIcon>

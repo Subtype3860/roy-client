@@ -19,7 +19,7 @@
       busy   — вызываемый занят: в сеть уходит call.busy, звонок не состоится.
 
 .PARAMETER Exe
-    Путь к Roy.Desktop.exe. По умолчанию — сборка в src/Roy.Desktop/bin/Debug.
+    Путь к исполняемому файлу приложения. По умолчанию — сборка в src/Roy.Desktop/bin/Debug.
 
 .PARAMETER Artifacts
     Каталог для отчётов и записанных WebM. По умолчанию — docs/artifacts/call-p2p.
@@ -44,7 +44,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
 if (-not $Exe) {
-    $Exe = Join-Path $repo 'src\Roy.Desktop\bin\Debug\net10.0\Roy.Desktop.exe'
+    $Exe = Join-Path $repo 'src\Roy.Desktop\bin\Debug\net10.0\Roy.exe'
 }
 if (-not (Test-Path $Exe)) {
     throw "Не найден исполняемый файл: $Exe"

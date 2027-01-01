@@ -26,6 +26,13 @@ Thumbs.db
 docs/screenshots/
 docs/artifacts/
 build/camera-probe/
+# Промежуточные каталоги сборки пакетов поставки
+build/msix/publish/
+build/msix/layout/
+build/linux/
+build/macos/
+build/assets/
+
 # Локальные данные приложения и тестовые артефакты
 .localdata/
 test-data/

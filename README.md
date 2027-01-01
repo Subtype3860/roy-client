@@ -187,7 +187,7 @@ DTLS-SRTP, сигналинг — по тому же P2P-каналу, что и
 
 ### Сквозной прогон между двумя экземплярами приложения
 
-Проверка идёт между двумя отдельными процессами `Roy.Desktop`: разные личности, разные
+Проверка идёт между двумя отдельными процессами приложения: разные личности, разные
 порты libp2p, разные каталоги данных, один и тот же бинарник приложения.
 
 | Шаг | Что происходит |
@@ -216,8 +216,8 @@ DTLS-SRTP, сигналинг — по тому же P2P-каналу, что и
 Ручной запуск одного экземпляра (каталог обмена общий для обоих):
 
 ```powershell
-Roy.Desktop.exe --call=caller --call-dir=<каталог> --call-report=<файл.json> --call-webm=<файл.webm>
-Roy.Desktop.exe --call=callee --call-dir=<каталог> --call-report=<файл.json> --call-webm=<файл.webm>
+Roy.exe --call=caller --call-dir=<каталог> --call-report=<файл.json> --call-webm=<файл.webm>
+Roy.exe --call=callee --call-dir=<каталог> --call-report=<файл.json> --call-webm=<файл.webm>
 ```
 
 Результат последнего прогона: подняты оба соединения (слоты `a` и `b`), медиа идёт
@@ -381,6 +381,7 @@ CBOR-контейнер не больше 256 КБ и 500 событий, упа
 | `docs/STORAGE.md` | схема локальной базы, коллекции, миграции |
 | `docs/PLATFORMS.md` | матрица поддержки ОС, разрешения, фоновые режимы |
 | `docs/ACCEPTANCE.md` | отчёт о приёмочном тестировании по сценариям AC-01…AC-24 |
+| `docs/INSTALL.md` | установочные пакеты, ключи подписи и инструкции установки для каждой ОС |
 
 ## Сборка и запуск
 
@@ -446,6 +447,23 @@ dotnet run --project src/Roy.Desktop
 dotnet run --project src/Roy.Desktop -- --screen=identity
 dotnet run --project src/Roy.Desktop -- --screen=media --width=1280 --height=800
 ```
+
+## Поставка
+
+Установочные пакеты и инструкции установки — в [`docs/INSTALL.md`](docs/INSTALL.md).
+Сценарии сборки лежат в `build/`:
+
+| Платформа | Пакет | Сценарий |
+|---|---|---|
+| Windows x64 | MSIX | `pwsh -NoProfile -File build/package-msix.ps1` |
+| Linux x86_64 | AppImage, .deb | `./build/package-linux.sh` |
+| macOS | DMG (Universal, нотаризованный) | `./build/package-macos.sh` |
+| Android arm64 | APK, AAB | `pwsh -NoProfile -File build/package-android.ps1` |
+| iOS | IPA | `./build/package-ios.sh` |
+
+Ключи подписи хранятся у заказчика: сценарии принимают путь к ключу и пароль
+аргументами, в репозитории ключей нет. Иконки, плитка и заставка пакетов
+генерируются из знака приложения скриптом `build/package-assets.cs`.
 
 ## Проверка
 

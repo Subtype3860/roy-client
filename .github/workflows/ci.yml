@@ -38,7 +38,7 @@ jobs:
 
       - name: Запуск приложения (смоук)
         run: |
-          Start-Process -FilePath "src/Roy.Desktop/bin/Release/net10.0/Roy.Desktop.exe" -PassThru |
+          Start-Process -FilePath "src/Roy.Desktop/bin/Release/net10.0/Roy.exe" -PassThru |
             Select-Object -ExpandProperty Id
           Start-Sleep -Seconds 8
-          Stop-Process -Name Roy.Desktop -ErrorAction SilentlyContinue
+          Stop-Process -Name Roy -ErrorAction SilentlyContinue
