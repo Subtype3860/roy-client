@@ -184,6 +184,108 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
             cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Публикует манифест канала в DHT и регистрирует устройство провайдером манифеста
+    /// (§8.2, шаг 0): значение лежит в хранилище DHT, а провайдер отвечает за актуальность.
+    /// </summary>
+    public async Task PublishManifestAsync(string channelId, byte[] content, CancellationToken cancellationToken = default)
+    {
+        if (!EnsureDhtStarted() || string.IsNullOrEmpty(channelId) || content.Length == 0)
+        {
+            return;
+        }
+
+        var dht = _dht;
+        if (dht is null)
+        {
+            return;
+        }
+
+        var key = Encoding.UTF8.GetBytes(ChannelManifest.ManifestKey(channelId));
+
+        await RunDhtAsync(
+            token => dht.PutValueAsync(key, content, token),
+            cancellationToken).ConfigureAwait(false);
+
+        // Устройство становится провайдером манифеста: по этому ключу пиры находят,
+        // у кого спросить манифест, без прямого контакта с автором (§8.2, шаг 0).
+        await RunDhtAsync(
+            token => dht.ProvideAsync(key, token),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Ищет провайдеров манифеста канала в DHT (§8.2, шаг 0).</summary>
+    public async Task<IReadOnlyList<string>> FindManifestProvidersAsync(
+        string channelId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!EnsureDhtStarted() || string.IsNullOrEmpty(channelId))
+        {
+            return [];
+        }
+
+        var dht = _dht;
+        if (dht is null)
+        {
+            return [];
+        }
+
+        var key = Encoding.UTF8.GetBytes(ChannelManifest.ManifestKey(channelId));
+
+        try
+        {
+            var task = dht.FindProvidersAsync(key, 16, cancellationToken);
+            var finished = await Task.WhenAny(task, Task.Delay(DhtTimeout, CancellationToken.None)).ConfigureAwait(false);
+
+            if (finished != task)
+            {
+                return [];
+            }
+
+            var providers = await task.ConfigureAwait(false);
+            if (providers is null)
+            {
+                return [];
+            }
+
+            var result = new List<string>();
+            foreach (var provider in providers)
+            {
+                result.Add(provider.ToString());
+            }
+
+            return result;
+        }
+        catch (Exception)
+        {
+            // DHT недоступен: провайдеры ищутся по gossip, манифест придёт в топик.
+            return [];
+        }
+    }
+
+    /// <summary>Забирает подписанный манифест канала из DHT (§8.2, шаг 0).</summary>
+    public async Task<byte[]?> DownloadManifestAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        if (!EnsureDhtStarted() || string.IsNullOrEmpty(channelId))
+        {
+            return null;
+        }
+
+        var dht = _dht;
+        if (dht is null)
+        {
+            return null;
+        }
+
+        var value = await RunDhtValueAsync(
+            token => dht.GetValueAsync(
+                Encoding.UTF8.GetBytes(ChannelManifest.ManifestKey(channelId)),
+                token),
+            cancellationToken).ConfigureAwait(false);
+
+        return value is { Length: > 0 } ? value : null;
+    }
+
     /// <summary>Ищет указатели на сегменты журнала канала в DHT (§8.2, шаг 2).</summary>
     public async Task<IReadOnlyList<SegmentPointer>> FindSegmentPointersAsync(
         string channelId,

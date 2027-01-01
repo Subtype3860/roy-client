@@ -1,3 +1,4 @@
+using System.Text;
 using Roy.Application.Abstractions;
 using Roy.Core.Protocol;
 
@@ -49,8 +50,17 @@ public sealed class PublishManifest
 
         if (_network is not null)
         {
+            var payload = evt.ToJson();
+
             await _network.PublishMessageAsync(
-                new SyncMessage(SyncMessageKinds.Event, channelId, evt.ToJson()),
+                new SyncMessage(SyncMessageKinds.Event, channelId, payload),
+                cancellationToken).ConfigureAwait(false);
+
+            // Манифест уходит в DHT, а устройство становится его провайдером (§8.2, шаг 0):
+            // новый подписчик получает канал по инвайту без прямого контакта с автором.
+            await _network.PublishManifestAsync(
+                channelId,
+                Encoding.UTF8.GetBytes(payload.ToJsonString()),
                 cancellationToken).ConfigureAwait(false);
         }
 

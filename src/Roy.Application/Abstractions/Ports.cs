@@ -280,6 +280,9 @@ public static class SyncMessageKinds
     /// <summary>Запрос недостающих событий, родителей или манифеста (§8.2, шаг 4).</summary>
     public const string Request = "request";
 
+    /// <summary>Запрос манифеста канала у провайдера манифеста (§8.2, шаг 0 и шаг 4).</summary>
+    public const string ManifestRequest = "manifest.request";
+
     /// <summary>Раздача медиа: предложения, запросы кусков и куски (§5.7, §8.5).</summary>
     public const string Media = "media";
 
@@ -353,6 +356,18 @@ public interface INetworkSyncTransport : ISyncTransport
     /// (§5.11, §8.2, шаг 2): по ним пиры находят, что докачивать.
     /// </summary>
     Task PublishChannelHeadsAsync(ChannelHeads heads, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Публикует манифест канала в DHT и регистрирует устройство провайдером манифеста
+    /// (§8.2, шаг 0): новый подписчик находит провайдера, а не связывается с автором напрямую.
+    /// </summary>
+    Task PublishManifestAsync(string channelId, byte[] content, CancellationToken cancellationToken = default);
+
+    /// <summary>Ищет провайдеров манифеста канала в DHT (§8.2, шаг 0).</summary>
+    Task<IReadOnlyList<string>> FindManifestProvidersAsync(string channelId, CancellationToken cancellationToken = default);
+
+    /// <summary>Забирает подписанный манифест канала из DHT (§8.2, шаг 0); null — манифеста нет.</summary>
+    Task<byte[]?> DownloadManifestAsync(string channelId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Ищет указатели на сегменты журнала канала в DHT (§8.2, шаг 2).

@@ -31,6 +31,15 @@ public sealed record ChannelManifest(
 {
     public const string DefaultPostingPolicy = "authors-only";
 
+    /// <summary>Префикс ключа DHT для манифеста канала (§8.2, шаг 0).</summary>
+    public const string ManifestKeyPrefix = "roy-manifest-v1/";
+
+    /// <summary>
+    /// Ключ DHT манифеста канала: по нему пиры находят провайдера манифеста,
+    /// а значение лежит в хранилище значений DHT (§8.2, шаг 0).
+    /// </summary>
+    public static string ManifestKey(string channelId) => ManifestKeyPrefix + channelId;
+
     /// <summary>
     /// Подписываемое представление манифеста: конверт события channel.manifest плюс тело.
     /// Домен подписи — roy-event-v1/channel.manifest (§5.3).

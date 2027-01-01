@@ -426,6 +426,18 @@ public sealed class DirectMessageTests : IDisposable
         public Task<byte[]?> DownloadSegmentAsync(string hash, CancellationToken cancellationToken = default)
             => Task.FromResult<byte[]?>(null);
 
+        /// <summary>Манифест в DHT: в тестах DHT не используется.</summary>
+        public Task PublishManifestAsync(string channelId, byte[] content, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        /// <summary>Провайдеры манифеста: в тестах DHT не используется.</summary>
+        public Task<IReadOnlyList<string>> FindManifestProvidersAsync(string channelId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<string>>([]);
+
+        /// <summary>Манифест из DHT: в тестах DHT не используется.</summary>
+        public Task<byte[]?> DownloadManifestAsync(string channelId, CancellationToken cancellationToken = default)
+            => Task.FromResult<byte[]?>(null);
+
         private readonly Dictionary<string, List<Action<SyncMessage>>> _handlers = new(StringComparer.Ordinal);
 
         public List<SyncMessage> Published { get; } = [];

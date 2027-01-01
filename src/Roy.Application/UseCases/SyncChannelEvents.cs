@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Roy.Application.Abstractions;
 using Roy.Core.Channels;
@@ -20,6 +21,7 @@ public sealed class SyncChannelEvents
     private readonly IClock _clock;
     private readonly INetworkSyncTransport? _network;
     private readonly JournalSegments? _segments;
+    private readonly PublishManifest? _publishManifest;
 
     /// <summary>
     /// Время последнего поиска указателей по каналу: поиск в DHT идёт не каждый
@@ -30,13 +32,23 @@ public sealed class SyncChannelEvents
     /// <summary>Минимальный интервал между поисками указателей в DHT по одному каналу.</summary>
     private static readonly TimeSpan DhtLookupInterval = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// Время последнего запроса манифеста по каналу: манифест меняется редко,
+    /// поэтому искать его в DHT чаще раза в минуту незачем (§8.6).
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _manifestLookups = new(StringComparer.Ordinal);
+
+    /// <summary>Минимальный интервал между запросами манифеста канала.</summary>
+    private static readonly TimeSpan ManifestLookupInterval = TimeSpan.FromMinutes(1);
+
     public SyncChannelEvents(
         ILocalStore store,
         ISyncTransport transport,
         IEd25519Signer signer,
         IClock clock,
         INetworkSyncTransport? network = null,
-        JournalSegments? segments = null)
+        JournalSegments? segments = null,
+        PublishManifest? publishManifest = null)
     {
         _store = store;
         _transport = transport;
@@ -44,6 +56,7 @@ public sealed class SyncChannelEvents
         _clock = clock;
         _network = network;
         _segments = segments;
+        _publishManifest = publishManifest;
     }
 
     /// <summary>Забирает события из транспорта, проверяет и сохраняет допустимые.</summary>
@@ -75,6 +88,7 @@ public sealed class SyncChannelEvents
         }
 
         await FindSegmentsAsync(report, cancellationToken).ConfigureAwait(false);
+        await ResolveManifestAsync(report, cancellationToken).ConfigureAwait(false);
 
         return report;
     }
@@ -142,6 +156,179 @@ public sealed class SyncChannelEvents
                 report.SegmentRequests++;
             }
         }
+    }
+
+    /// <summary>
+    /// Запрос манифеста канала в DHT и у провайдера манифеста (§8.2, шаг 0 и шаг 4).
+    /// Владелец публикует манифест в DHT и остаётся его провайдером, поэтому
+    /// подписчик получает актуальный состав авторов без прямого контакта с автором.
+    /// Манифест из сети недоверенный: подпись сверяется ключом владельца,
+    /// закреплённым в локально принятом манифесте.
+    /// </summary>
+    private async Task ResolveManifestAsync(SyncReport report, CancellationToken cancellationToken)
+    {
+        if (_network is null)
+        {
+            return;
+        }
+
+        foreach (var channelId in await _store.LoadSubscribedChannelsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (!ShouldResolveManifest(channelId))
+            {
+                continue;
+            }
+
+            // Без доверенного манифеста DHT-манифест принять нельзя: канал неизвестен.
+            var trusted = await _store.LoadManifestAsync(channelId, cancellationToken).ConfigureAwait(false);
+            if (trusted is null)
+            {
+                continue;
+            }
+
+            byte[]? content;
+            try
+            {
+                content = await _network.DownloadManifestAsync(channelId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // DHT недоступен: манифест придёт по gossip или по запросу провайдеру.
+                content = null;
+            }
+
+            if (content is null || content.Length == 0)
+            {
+                await RequestManifestFromProvidersAsync(channelId, report, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            await ApplyManifestBytesAsync(channelId, content, trusted, report, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Проверка и применение манифеста, полученного из DHT (§5.4, §8.2, шаг 4):
+    /// подпись сверяется ключом владельца, конфликт эпох разрешается по общим правилам.
+    /// </summary>
+    private async Task ApplyManifestBytesAsync(
+        string channelId,
+        byte[] content,
+        ChannelManifest trusted,
+        SyncReport report,
+        CancellationToken cancellationToken)
+    {
+        JsonObject? json;
+        try
+        {
+            json = JsonNode.Parse(content) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            report.Rejections.Add("manifest-malformed");
+            return;
+        }
+
+        if (json is null || !SignedEvent.TryFromWire(json, out var evt, out _) || evt is null)
+        {
+            report.Rejections.Add("manifest-malformed");
+            return;
+        }
+
+        var candidate = ManifestDocument.Parse(evt);
+        if (candidate is null)
+        {
+            report.Rejections.Add("manifest-malformed");
+            return;
+        }
+
+        if (!string.Equals(candidate.Channel, channelId, StringComparison.Ordinal))
+        {
+            report.Rejections.Add("manifest-foreign-channel");
+            return;
+        }
+
+        var boundOwnerKey = trusted.Owner.Ed25519PublicKey;
+        if (!ManifestDocument.Verify(evt, _signer, boundOwnerKey))
+        {
+            report.Rejections.Add("manifest-bad-signature");
+            return;
+        }
+
+        var trustedSignature = await _store.LoadManifestSignatureAsync(channelId, cancellationToken).ConfigureAwait(false);
+        var resolution = ManifestConflictResolver.Resolve(trusted, candidate, boundOwnerKey, trustedSignature, evt.Signature);
+        if (resolution.Kind != ManifestResolutionKind.Applied)
+        {
+            return;
+        }
+
+        await _store.SaveManifestAsync(candidate, evt.Signature, cancellationToken).ConfigureAwait(false);
+        report.ManifestsApplied++;
+    }
+
+    /// <summary>
+    /// Запрос манифеста у провайдеров, найденных в DHT (§8.2, шаг 0): если значение
+    /// манифеста в хранилище DHT недоступно, провайдер всё ещё известен.
+    /// </summary>
+    private async Task RequestManifestFromProvidersAsync(
+        string channelId,
+        SyncReport report,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> providers;
+        try
+        {
+            providers = await _network!.FindManifestProvidersAsync(channelId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        if (providers.Count == 0)
+        {
+            return;
+        }
+
+        // Мы сами провайдер этого манифеста: запрашивать его у себя незачем.
+        if (providers.Contains(_network.PeerId, StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        await _network.PublishMessageAsync(
+            new SyncMessage(SyncMessageKinds.ManifestRequest, channelId, new JsonObject()),
+            cancellationToken).ConfigureAwait(false);
+        report.ManifestRequests++;
+    }
+
+    /// <summary>Ответ на запрос манифеста: владелец публикует свой манифест в топик (§8.2, шаг 0).</summary>
+    private async Task HandleManifestRequestAsync(SyncMessage message, SyncReport report, CancellationToken cancellationToken)
+    {
+        if (_publishManifest is null || string.IsNullOrEmpty(message.Channel))
+        {
+            return;
+        }
+
+        // Отвечает только владелец канала: у него и есть актуальный манифест.
+        if (await _publishManifest.RunAsync(message.Channel, cancellationToken).ConfigureAwait(false))
+        {
+            report.ManifestsAnswered++;
+        }
+    }
+
+    /// <summary>Поиск манифеста идёт не каждый раз: манифест меняется редко (§8.6).</summary>
+    private bool ShouldResolveManifest(string channelId)
+    {
+        var now = _clock.UtcNow;
+
+        if (_manifestLookups.TryGetValue(channelId, out var last) && now - last < ManifestLookupInterval)
+        {
+            return false;
+        }
+
+        _manifestLookups[channelId] = now;
+        return true;
     }
 
     /// <summary>
@@ -328,6 +515,10 @@ public sealed class SyncChannelEvents
 
             case SyncMessageKinds.SegmentRequest:
                 await HandleSegmentRequestAsync(message, report, cancellationToken).ConfigureAwait(false);
+                break;
+
+            case SyncMessageKinds.ManifestRequest:
+                await HandleManifestRequestAsync(message, report, cancellationToken).ConfigureAwait(false);
                 break;
 
             default:
@@ -813,6 +1004,12 @@ public sealed class SyncReport
 
     /// <summary>Принятые манифесты владельца (AU-08).</summary>
     public int ManifestsApplied { get; set; }
+
+    /// <summary>Запросы манифеста у провайдеров из DHT (§8.2, шаг 0).</summary>
+    public int ManifestRequests { get; set; }
+
+    /// <summary>Отданные по запросу манифесты (§8.2, шаг 0).</summary>
+    public int ManifestsAnswered { get; set; }
 
     /// <summary>Отправленные запросы недостающих данных (§8.2, шаг 4).</summary>
     public int RequestsSent { get; set; }
