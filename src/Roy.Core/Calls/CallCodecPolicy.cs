@@ -1,3 +1,5 @@
+using Roy.Core.Media;
+
 namespace Roy.Core.Calls;
 
 /// <summary>
@@ -13,8 +15,11 @@ public static class CallCodecPolicy
 
     public const string AudioOpus = "OPUS";
 
-    /// <summary>AV1 выключен до подтверждения поддержки на всех P0-ОС (§5.7, §5.10).</summary>
-    public const bool Av1Enabled = false;
+    /// <summary>
+    /// AV1 выключен до подтверждения матрицы «кодек × платформа» (§5.7, §5.10, AC-23).
+    /// Источник истины — матрица кодеков: она же решает судьбу публикации AV1.
+    /// </summary>
+    public static bool Av1Enabled => CodecMatrix.IsPublishable(MediaCodecs.VideoAv1);
 
     public const int StartWidth = 854;
 

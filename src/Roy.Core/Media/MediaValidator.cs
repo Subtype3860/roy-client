@@ -107,17 +107,17 @@ public static class MediaValidator
         }
 
         var videoCodec = NormalizeCodec(info.VideoCodec);
-        if (!string.Equals(videoCodec, MediaCodecs.VideoVp9, StringComparison.Ordinal))
+        var videoRejection = CodecMatrix.RejectionReason(videoCodec);
+        if (videoRejection is not null)
         {
-            return Rejected(
-                $"Видеокодек {info.VideoCodec} не входит в базовый профиль публикации: обязателен VP9 (§5.7).");
+            return Rejected(videoRejection);
         }
 
         var audioCodec = NormalizeCodec(info.AudioCodec);
-        if (info.AudioTracks == 1 && !string.Equals(audioCodec, MediaCodecs.AudioOpus, StringComparison.Ordinal))
+        var audioRejection = CodecMatrix.RejectionReason(audioCodec, video: false);
+        if (info.AudioTracks == 1 && audioRejection is not null)
         {
-            return Rejected(
-                $"Аудиокодек {info.AudioCodec} не входит в базовый профиль публикации: обязателен Opus (§5.7).");
+            return Rejected(audioRejection);
         }
 
         if (info.DurationMs > MediaLimits.MaxVideoDurationMs)
@@ -171,10 +171,10 @@ public static class MediaValidator
         }
 
         var codec = NormalizeCodec(info.VideoCodec);
-        if (!string.Equals(codec, MediaCodecs.VideoVp9, StringComparison.Ordinal))
+        var sourceRejection = CodecMatrix.SourceRejectionReason(codec);
+        if (sourceRejection is not null)
         {
-            return Rejected(
-                $"Видеокодек {info.VideoCodec} встроенным декодером не читается: поддерживается только VP9 в WebM.");
+            return Rejected(sourceRejection);
         }
 
         if (info.DurationMs > MediaLimits.MaxVideoSourceDurationMs)
