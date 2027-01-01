@@ -29,6 +29,13 @@ internal sealed record CallOptions(
     public const string PeerFileName = "peer.txt";
 
     /// <summary>
+    /// Имя файла с ключом устройства вызываемого: его пишет вызываемый.
+    /// Ключ нужен владельцу канала, чтобы включить вызываемого в состав авторов:
+    /// сигналы звонка от постороннего отбрасываются (CA-03).
+    /// </summary>
+    public const string PeerKeyFileName = "peer-key.txt";
+
+    /// <summary>
     /// Разбор параметров командной строки. Без --call приложение запускается как обычно.
     /// </summary>
     public static CallOptions? TryParse(string[] args)

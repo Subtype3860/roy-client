@@ -121,7 +121,13 @@ public sealed class CallSignaling
 
     private async Task<CallSignal?> ReadAsync(SyncMessage message, CancellationToken cancellationToken)
     {
-        var check = await _authenticator.VerifyAsync(message.Channel, message.Payload, cancellationToken).ConfigureAwait(false);
+        // Отправитель известен транспорту: по нему проверяется, что сигнал пришёл
+        // от узла сети, а не от постороннего (CA-03).
+        var check = await _authenticator.VerifyAsync(
+            message.Channel,
+            message.Payload,
+            cancellationToken,
+            message.Sender).ConfigureAwait(false);
         if (!check.Accepted || check.Body is null)
         {
             return null;

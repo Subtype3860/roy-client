@@ -154,7 +154,7 @@ public static class AppComposition
             () => shell?.BackToFeed());
 
         // Звонок 1:1: два медиа-слота, сигналинг по P2P-каналу (§5.10, CA-01…CA-08).
-        var callAuthenticator = new CallSignalAuthenticator(vault, signer, store);
+        var callAuthenticator = new CallSignalAuthenticator(vault, signer, store, store);
         var ice = CallIceSettings.Parse(Roy.Ui.StartupOptions.IceServers, out _);
 
         var calls = new P2PCallService(

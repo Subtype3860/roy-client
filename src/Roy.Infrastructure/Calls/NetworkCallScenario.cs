@@ -40,6 +40,20 @@ public sealed class NetworkCallScenario : INetworkCallService
         var signaling = new CallSignaling(_transport, _authenticator);
         var isCaller = request.Role == CallScenarioRole.Caller;
 
+        // Сигналинг идёт по каналу личных диалогов: каждый узел слушает свой входящий
+        // топик, сигналы адресуются по идентификатору пира получателя (CA-03, §8.3).
+        var ownPeerId = _transport.PeerId;
+        var peerPeerId = request.PeerId;
+        var signalTopic = string.IsNullOrEmpty(peerPeerId) ? request.ChannelId : CallTopic.Inbox(peerPeerId);
+
+        // Узел слушает свой входящий топик и топик собеседника: сигнал приходит
+        // без предварительного знакомства с адресом пира.
+        _transport.SubscribeChannel(CallTopic.Inbox(ownPeerId));
+        if (!string.IsNullOrEmpty(peerPeerId))
+        {
+            _transport.SubscribeChannel(CallTopic.Inbox(peerPeerId));
+        }
+
         // Слоты соединений (§5.10): «a» — медиа от вызывающего к вызываемому,
         // «b» — от вызываемого к вызывающему. Движок ведёт по одной видеодорожке
         // и одной аудиодорожке на соединение, поэтому каждое направление медиа
@@ -221,7 +235,7 @@ public sealed class NetworkCallScenario : INetworkCallService
                                 refusalSentAt = DateTimeOffset.UtcNow;
                                 rejectSent = true;
                                 await signaling.SendRejectAsync(
-                                    request.ChannelId,
+                                    signalTopic,
                                     new CallRejectPayload(callId, "declined"),
                                     cancellationToken).ConfigureAwait(false);
                                 break;
@@ -234,7 +248,7 @@ public sealed class NetworkCallScenario : INetworkCallService
                                 refusalSentAt = DateTimeOffset.UtcNow;
                                 busySent = true;
                                 await signaling.SendBusyAsync(
-                                    request.ChannelId,
+                                    signalTopic,
                                     new CallBusyPayload(callId, "busy"),
                                     cancellationToken).ConfigureAwait(false);
                                 break;
@@ -351,15 +365,22 @@ public sealed class NetworkCallScenario : INetworkCallService
             if (offerSdp is not null && offerCreated && !senderConnected)
             {
                 await signaling.SendOfferAsync(
-                    request.ChannelId,
-                    new CallOfferPayload(callId, offerSdp, sendSlot),
+                    signalTopic,
+                    new CallOfferPayload(
+                        callId,
+                        offerSdp,
+                        sendSlot,
+                        ownPeerId,
+                        peerPeerId,
+                        CallMediaKinds.Video,
+                        _transport.ListenAddress),
                     cancellationToken).ConfigureAwait(false);
                 offersSent++;
 
                 foreach (var candidate in Snapshot(sendCandidates))
                 {
                     await signaling.SendIceAsync(
-                        request.ChannelId,
+                        signalTopic,
                         new CallIcePayload(callId, candidate.Candidate, candidate.Mid, sendSlot),
                         cancellationToken).ConfigureAwait(false);
                     iceSent++;
@@ -369,7 +390,7 @@ public sealed class NetworkCallScenario : INetworkCallService
             if (answerSdp is not null && answerCreated && !receiverConnected)
             {
                 await signaling.SendAnswerAsync(
-                    request.ChannelId,
+                    signalTopic,
                     new CallAnswerPayload(callId, answerSdp, receiveSlot),
                     cancellationToken).ConfigureAwait(false);
                 answersSent++;
@@ -377,7 +398,7 @@ public sealed class NetworkCallScenario : INetworkCallService
                 foreach (var candidate in Snapshot(receiveCandidates))
                 {
                     await signaling.SendIceAsync(
-                        request.ChannelId,
+                        signalTopic,
                         new CallIcePayload(callId, candidate.Candidate, candidate.Mid, receiveSlot),
                         cancellationToken).ConfigureAwait(false);
                     iceSent++;
@@ -390,14 +411,14 @@ public sealed class NetworkCallScenario : INetworkCallService
                 if (rejectSent)
                 {
                     await signaling.SendRejectAsync(
-                        request.ChannelId,
+                        signalTopic,
                         new CallRejectPayload(callId, "declined"),
                         cancellationToken).ConfigureAwait(false);
                 }
                 else if (busySent)
                 {
                     await signaling.SendBusyAsync(
-                        request.ChannelId,
+                        signalTopic,
                         new CallBusyPayload(callId, "busy"),
                         cancellationToken).ConfigureAwait(false);
                 }
@@ -534,7 +555,7 @@ public sealed class NetworkCallScenario : INetworkCallService
                 hangupSentAt = DateTimeOffset.UtcNow;
                 session?.Hangup();
                 await signaling.SendHangupAsync(
-                    request.ChannelId,
+                    signalTopic,
                     new CallHangupPayload(callId, "media-finished"),
                     cancellationToken).ConfigureAwait(false);
                 hangupsSent++;
@@ -544,7 +565,7 @@ public sealed class NetworkCallScenario : INetworkCallService
             if (hangupSentAt is not null && !endedReceived && isCaller)
             {
                 await signaling.SendHangupAsync(
-                    request.ChannelId,
+                    signalTopic,
                     new CallHangupPayload(callId, "media-finished"),
                     cancellationToken).ConfigureAwait(false);
                 hangupsSent++;
@@ -556,7 +577,7 @@ public sealed class NetworkCallScenario : INetworkCallService
                 endedSentAt = DateTimeOffset.UtcNow;
                 session?.ConfirmEnded();
                 await signaling.SendEndedAsync(
-                    request.ChannelId,
+                    signalTopic,
                     new CallEndedPayload(callId),
                     cancellationToken).ConfigureAwait(false);
                 endsSent++;
@@ -566,7 +587,7 @@ public sealed class NetworkCallScenario : INetworkCallService
             {
                 // Подтверждение повторяется: gossipsub не гарантирует доставку.
                 await signaling.SendEndedAsync(
-                    request.ChannelId,
+                    signalTopic,
                     new CallEndedPayload(callId),
                     cancellationToken).ConfigureAwait(false);
                 endsSent++;

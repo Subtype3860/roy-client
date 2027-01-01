@@ -54,6 +54,7 @@ public sealed record NetworkCallRequest(
     CallScenarioRole Role,
     CallResponseMode ResponseMode,
     string ChannelId,
+    string PeerId,
     int Width,
     int Height,
     int FrameRate,

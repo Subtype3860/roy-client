@@ -17,12 +17,18 @@ public sealed class CallSignalAuthenticator : ICallSignalAuthenticator
     private readonly IIdentityVault _vault;
     private readonly IEd25519Signer _signer;
     private readonly ILocalStore _store;
+    private readonly IPeerDirectory? _peers;
 
-    public CallSignalAuthenticator(IIdentityVault vault, IEd25519Signer signer, ILocalStore store)
+    public CallSignalAuthenticator(
+        IIdentityVault vault,
+        IEd25519Signer signer,
+        ILocalStore store,
+        IPeerDirectory? peers = null)
     {
         _vault = vault;
         _signer = signer;
         _store = store;
+        _peers = peers;
     }
 
     public async Task<JsonObject> SignAsync(string topic, JsonObject body, CancellationToken cancellationToken = default)
@@ -37,7 +43,11 @@ public sealed class CallSignalAuthenticator : ICallSignalAuthenticator
             identity.Keys.Ed25519SecretKey);
     }
 
-    public async Task<CallSignalCheck> VerifyAsync(string topic, JsonObject envelope, CancellationToken cancellationToken = default)
+    public async Task<CallSignalCheck> VerifyAsync(
+        string topic,
+        JsonObject envelope,
+        CancellationToken cancellationToken = default,
+        string? senderPeerId = null)
     {
         var signerKey = CallSignalEnvelope.SignerKey(envelope);
         if (signerKey is null)
@@ -53,10 +63,37 @@ public sealed class CallSignalAuthenticator : ICallSignalAuthenticator
         var membership = await MembershipAsync(signerKey, cancellationToken).ConfigureAwait(false);
         if (membership == Membership.Unknown)
         {
-            return CallSignalCheck.Reject("Отправитель сигнала не входит в состав известных каналов (CA-03).");
+            // Пир известен по каталогу собеседников: с ним ведутся личные диалоги
+            // и звонки, поэтому его сигналы принимаются (CA-03).
+            if (!await IsKnownPeerAsync(senderPeerId, cancellationToken).ConfigureAwait(false))
+            {
+                return CallSignalCheck.Reject("Отправитель сигнала не входит в состав известных каналов (CA-03).");
+            }
         }
 
         return CallSignalCheck.Accept(CallSignalEnvelope.KeyText(signerKey), body);
+    }
+
+    /// <summary>
+    /// Известен ли отправитель по каталогу собеседников: такие пиры доступны
+    /// для звонка и личных диалогов (CA-03).
+    /// </summary>
+    private async Task<bool> IsKnownPeerAsync(string? senderPeerId, CancellationToken cancellationToken)
+    {
+        if (_peers is null || string.IsNullOrWhiteSpace(senderPeerId))
+        {
+            return false;
+        }
+
+        foreach (var peer in await _peers.ListPeersAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (string.Equals(peer.PeerId, senderPeerId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private enum Membership

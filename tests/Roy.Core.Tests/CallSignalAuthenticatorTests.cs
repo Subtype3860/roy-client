@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Roy.Application.Abstractions;
 using Roy.Core.Calls;
 
 namespace Roy.Core.Tests;
@@ -107,6 +108,57 @@ public sealed class CallSignalAuthenticatorTests : IDisposable
         var envelope = await a.Authenticator.SignAsync("call-inbox-b", SignalBody("call-1"), ct);
 
         var check = await b.Authenticator.VerifyAsync("call-inbox-b", envelope, ct);
+
+        Assert.False(check.Accepted);
+    }
+
+    [Fact]
+    public async Task Сигнал_от_пира_из_каталога_принимается()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var a = NewFixture("a");
+        var b = NewFixture("b");
+
+        // У получателя есть канал, но в его составе другие ключи.
+        await b.AddChannelAsync(
+            "chan-test",
+            RandomNumberGenerator.GetBytes(32),
+            RandomNumberGenerator.GetBytes(32),
+            ct);
+
+        // Пир известен по каталогу собеседников: его сигналы принимаются (CA-03).
+        await b.Peers.SavePeerAsync(
+            new CallPeerInfo("peer-1", "Второй", string.Empty, string.Empty, DateTimeOffset.UtcNow),
+            ct);
+
+        var envelope = await a.Authenticator.SignAsync("call-inbox-b", SignalBody("call-1"), ct);
+
+        var check = await b.Authenticator.VerifyAsync("call-inbox-b", envelope, ct, "peer-1");
+
+        Assert.True(check.Accepted, check.Error);
+    }
+
+    [Fact]
+    public async Task Сигнал_от_неизвестного_пира_отклоняется()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var a = NewFixture("a");
+        var b = NewFixture("b");
+
+        await b.AddChannelAsync(
+            "chan-test",
+            RandomNumberGenerator.GetBytes(32),
+            RandomNumberGenerator.GetBytes(32),
+            ct);
+
+        await b.Peers.SavePeerAsync(
+            new CallPeerInfo("peer-1", "Второй", string.Empty, string.Empty, DateTimeOffset.UtcNow),
+            ct);
+
+        var envelope = await a.Authenticator.SignAsync("call-inbox-b", SignalBody("call-1"), ct);
+
+        // Узел сети не совпадает с известным пиром: сигнал от постороннего (CA-03).
+        var check = await b.Authenticator.VerifyAsync("call-inbox-b", envelope, ct, "peer-other");
 
         Assert.False(check.Accepted);
     }

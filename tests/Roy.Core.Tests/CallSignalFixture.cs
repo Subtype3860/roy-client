@@ -19,10 +19,13 @@ internal sealed class CallSignalFixture : IDisposable
         _store = new LiteDbLocalStore(Path.Combine(root, name + ".db"));
 
         var vault = new SodiumIdentityVault(new SodiumKeyGenerator(), new TestSecretStore(), _store);
-        Authenticator = new CallSignalAuthenticator(vault, new SodiumEd25519Signer(), _store);
+        Authenticator = new CallSignalAuthenticator(vault, new SodiumEd25519Signer(), _store, _store);
     }
 
     public ICallSignalAuthenticator Authenticator { get; }
+
+    /// <summary>Каталог собеседников: пиры из него допущены к звонку (CA-03).</summary>
+    public IPeerDirectory Peers => _store;
 
     /// <summary>
     /// Добавляет канал с указанным составом: автор входит в манифест и в подписки.

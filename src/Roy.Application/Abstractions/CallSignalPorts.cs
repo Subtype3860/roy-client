@@ -11,8 +11,16 @@ public interface ICallSignalAuthenticator
     /// <summary>Подписывает тело сигнала под ключом устройства.</summary>
     Task<JsonObject> SignAsync(string topic, JsonObject body, CancellationToken cancellationToken = default);
 
-    /// <summary>Проверяет конверт сигнала: подпись, топик и отправитель.</summary>
-    Task<CallSignalCheck> VerifyAsync(string topic, JsonObject envelope, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Проверяет конверт сигнала: подпись, топик и отправитель.
+    /// Идентификатор узла сети отправителя нужен, чтобы отличать известного
+    /// собеседника от постороннего (CA-03).
+    /// </summary>
+    Task<CallSignalCheck> VerifyAsync(
+        string topic,
+        JsonObject envelope,
+        CancellationToken cancellationToken = default,
+        string? senderPeerId = null);
 }
 
 /// <summary>Результат проверки сигнала звонка: принят или отклонён с причиной.</summary>

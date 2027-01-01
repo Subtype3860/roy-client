@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Roy.Application.Abstractions;
 using Roy.Application.UseCases;
+using Roy.Core.Calls;
+using Roy.Core.Protocol;
 using Roy.Infrastructure.Calls;
 using Roy.Infrastructure.Crypto;
 using Roy.Infrastructure.Security;
@@ -38,6 +40,8 @@ internal static class CallHost
         var identity = await bootstrap.RunAsync(cancellationToken).ConfigureAwait(false);
 
         string channelId;
+        string peerPeerId;
+
         if (options.Role == CallScenarioRole.Caller)
         {
             channelId = identity.Identity.ChannelId;
@@ -65,6 +69,27 @@ internal static class CallHost
                 options.TimeoutSeconds,
                 cancellationToken).ConfigureAwait(false);
             transport.AddPeer(peerAddress);
+            peerPeerId = CallTopic.PeerIdOf(peerAddress);
+
+            // Состав канала: вызываемый включается в список авторов. Без этого его
+            // сигналы звонка не проходят проверку отправителя (CA-03, AU-02).
+            var peerKey = await WaitForFileAsync(
+                Path.Combine(options.ExchangeDirectory, CallOptions.PeerKeyFileName),
+                options.TimeoutSeconds,
+                cancellationToken).ConfigureAwait(false);
+
+            var roster = new ManageAuthors(store, vault, signer, clock, transport);
+            var added = await roster.AddAuthorAsync(
+                channelId,
+                peerKey,
+                ManifestRoles.Author,
+                cancellationToken).ConfigureAwait(false);
+
+            if (!added.Applied)
+            {
+                Console.Error.WriteLine("Вызываемый не включён в состав авторов: " + added.Error);
+                return 2;
+            }
         }
         else
         {
@@ -89,17 +114,29 @@ internal static class CallHost
                 Path.Combine(options.ExchangeDirectory, CallOptions.PeerFileName),
                 transport.ListenAddress,
                 cancellationToken).ConfigureAwait(false);
+
+            // Ключ устройства вызываемого: владелец канала включит его в состав авторов.
+            await File.WriteAllTextAsync(
+                Path.Combine(options.ExchangeDirectory, CallOptions.PeerKeyFileName),
+                CallSignalEnvelope.KeyText(identity.Identity.Keys.Ed25519PublicKey),
+                cancellationToken).ConfigureAwait(false);
+
+            // Адрес вызывающего приходит из инвайта: по нему известен идентификатор пира.
+            peerPeerId = accepted.EntryPoints is { Count: > 0 }
+                ? CallTopic.PeerIdOf(accepted.EntryPoints[0])
+                : string.Empty;
         }
 
         var scenario = new NetworkCallScenario(
             transport,
-            new CallSignalAuthenticator(vault, signer, store),
+            new CallSignalAuthenticator(vault, signer, store, store),
             options.Ice);
         var report = await scenario.RunAsync(
             new NetworkCallRequest(
                 options.Role,
                 options.ResponseMode,
                 channelId,
+                peerPeerId,
                 options.Width,
                 options.Height,
                 options.FrameRate,
