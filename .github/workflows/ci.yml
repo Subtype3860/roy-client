@@ -34,24 +34,27 @@ jobs:
       - name: Тесты
         run: |
           $ErrorActionPreference = 'Continue'
-          $log = Join-Path $env:RUNNER_TEMP 'tests.log'
           $state = Join-Path $env:RUNNER_TEMP 'tests-state.txt'
           $failed = $false
           $attempt = 0
           $code = 0
+          $failedAttempts = @()
           # Попыток пять: флак живёт в параллельном прогоне, и одна попытка
-          # может разойтись с другой. Каждая упавшая попытка попадает в отчёт.
+          # может разойтись с другой. Лог каждой попытки пишется в свой файл.
           for ($i = 1; $i -le 5; $i++) {
             $attempt = $i
+            $attemptLog = Join-Path $env:RUNNER_TEMP ("tests-attempt-{0}.log" -f $i)
             Write-Output ("=== Попытка $attempt ===")
-            dotnet run --project tests/Roy.Core.Tests -c Release --no-build 2>&1 | Tee-Object -FilePath $log
+            dotnet run --project tests/Roy.Core.Tests -c Release --no-build 2>&1 | Tee-Object -FilePath $attemptLog
             $code = $LASTEXITCODE
             if ($code -eq 0) {
               break
             }
             $failed = $true
+            $failedAttempts += $i
           }
-          ("попыток=$attempt;код=$code") | Out-File -FilePath $state -Encoding utf8
+          ("попыток=$attempt;код=$code;упали=" + ($failedAttempts -join ',')) |
+            Out-File -FilePath $state -Encoding utf8
           if ($failed) {
             exit 1
           }
@@ -65,20 +68,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Continue'
-          $log = Join-Path $env:RUNNER_TEMP 'tests.log'
           $state = Join-Path $env:RUNNER_TEMP 'tests-state.txt'
           $attempt = '?'
           $code = '?'
+          $failedAttempts = @()
           if (Test-Path $state) {
             $text = Get-Content -Path $state -Raw
             if ($text -match 'попыток=(\d+)') { $attempt = $Matches[1] }
             if ($text -match 'код=(\d+)') { $code = $Matches[1] }
+            if ($text -match 'упали=([0-9,]*)') {
+              $failedAttempts = @($Matches[1] -split ',' | Where-Object { $_ -ne '' })
+            }
           }
-          $tail = ''
-          if (Test-Path $log) {
-            $tail = (Get-Content -Path $log -Tail 220) -join "`n"
+          $parts = @()
+          foreach ($n in $failedAttempts) {
+            $attemptLog = Join-Path $env:RUNNER_TEMP ("tests-attempt-{0}.log" -f $n)
+            if (Test-Path $attemptLog) {
+              $parts += ("=== Попытка $n (упала) ===")
+              $parts += (Get-Content -Path $attemptLog -Tail 220)
+            }
           }
-          $summary = "### Тесты: попыток - $attempt, код - $code`n`n~~~text`n$tail`n~~~"
+          if ($parts.Count -eq 0) {
+            $last = Join-Path $env:RUNNER_TEMP ("tests-attempt-{0}.log" -f $attempt)
+            if (Test-Path $last) {
+              $parts += ("=== Попытка $attempt (прошла) ===")
+              $parts += (Get-Content -Path $last -Tail 120)
+            }
+          }
+          $tail = ($parts -join "`n") -replace "`e\[[0-9;]*m", ''
+          $summary = "### Тесты: попыток - $attempt, код - $code, упали - $($failedAttempts -join ',')`n`n~~~text`n$tail`n~~~"
           $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           $payload = @{
             name = 'Отчёт тестов'
@@ -172,7 +190,7 @@ jobs:
       - name: Сборка
         run: dotnet build Roy.slnx -c Release --no-restore
 
-      - name: Тесты (не блокируют сборку)
+      - name: Тесты (не блокруют сборку)
         continue-on-error: true
         shell: pwsh
         run: |
