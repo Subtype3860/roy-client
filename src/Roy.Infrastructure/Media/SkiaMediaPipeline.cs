@@ -13,11 +13,23 @@ namespace Roy.Infrastructure.Media;
 /// </summary>
 public sealed class SkiaMediaPipeline : IMediaPipeline
 {
+    /// <summary>Сколько раз конвертация повторяется при сбое нативной библиотеки.</summary>
+    private const int TransientAttempts = 3;
+
+    /// <summary>Пауза перед повтором, мс: растёт с каждой попыткой.</summary>
+    private const int RetryDelayMilliseconds = 50;
+
     /// <summary>
     /// Причина последней неудачной конвертации: пусто, если последняя конвертация удалась.
     /// Отказ обязан объяснять себя — безымянный null нельзя ни разобрать, ни исправить.
     /// </summary>
     public string? LastError { get; private set; }
+
+    /// <summary>Причина отказа текущей попытки.</summary>
+    private string? _failure;
+
+    /// <summary>Отказ текущей попытки повторяем: сбой нативной библиотеки, а не отказ файла.</summary>
+    private bool _transient;
 
     public PhotoConversionResult? ConvertPhoto(byte[] source)
     {
@@ -29,6 +41,38 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
             return null;
         }
 
+        // Декодер и кодировщик WebP живут в нативных библиотеках: на загруженной
+        // машине или пока антивирус сканирует библиотеку, вызов может отказать.
+        // Повтор дешевле потерянного фото, поэтому такой сбой лечится повтором.
+        for (var attempt = 1; attempt <= TransientAttempts; attempt++)
+        {
+            var result = TryConvert(source);
+
+            if (result is not null)
+            {
+                return result;
+            }
+
+            LastError = _failure;
+
+            if (!_transient)
+            {
+                // Файл не декодируется: повтор не поможет — это отказ, а не сбой.
+                return null;
+            }
+
+            Thread.Sleep(RetryDelayMilliseconds * attempt);
+        }
+
+        return null;
+    }
+
+    /// <summary>Одна попытка конвертации: результат либо причина отказа.</summary>
+    private PhotoConversionResult? TryConvert(byte[] source)
+    {
+        _failure = null;
+        _transient = false;
+
         SKBitmap? decoded;
         try
         {
@@ -37,13 +81,15 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
         catch (Exception e)
         {
             // Повреждённый или неподдерживаемый файл: конвертация не выполняется (§5.8).
-            LastError = "декодирование не удалось: " + e.GetType().Name + ": " + e.Message;
+            // Сбой нативной библиотеки повторяем, отказ файла — нет.
+            _failure = "декодирование не удалось: " + e.GetType().Name + ": " + e.Message;
+            _transient = e is not System.Runtime.InteropServices.SEHException;
             return null;
         }
 
         if (decoded is null || decoded.Width <= 0 || decoded.Height <= 0)
         {
-            LastError = "декодирование не удалось: файл не распознан";
+            _failure = "декодирование не удалось: файл не распознан";
             decoded?.Dispose();
             return null;
         }
@@ -109,7 +155,7 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
             height = nextHeight;
         }
 
-        LastError = "фото не вписывается в лимит " + MediaLimits.MaxPhotoBytes + " байт";
+        _failure = "фото не вписывается в лимит " + MediaLimits.MaxPhotoBytes + " байт";
         return null;
     }
 
@@ -138,7 +184,7 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
             height = nextHeight;
         }
 
-        LastError = "превью не вписывается в лимит " + ProtocolLimits.MaxPreviewBytesPerImage + " байт";
+        _failure = "превью не вписывается в лимит " + ProtocolLimits.MaxPreviewBytesPerImage + " байт";
         return null;
     }
 
@@ -150,7 +196,8 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
 
         if (resized is null)
         {
-            LastError = "масштабирование до " + width + "x" + height + " не удалось";
+            _failure = "масштабирование до " + width + "x" + height + " не удалось";
+            _transient = true;
             return null;
         }
 
@@ -161,14 +208,16 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
         }
         catch (Exception e)
         {
-            LastError = "кодирование WebP " + width + "x" + height + " не удалось: "
+            _failure = "кодирование WebP " + width + "x" + height + " не удалось: "
                 + e.GetType().Name + ": " + e.Message;
+            _transient = true;
             return null;
         }
 
         if (data is null)
         {
-            LastError = "кодирование WebP " + width + "x" + height + " (качество " + quality + ") не удалось";
+            _failure = "кодирование WebP " + width + "x" + height + " (качество " + quality + ") не удалось";
+            _transient = true;
             return null;
         }
 

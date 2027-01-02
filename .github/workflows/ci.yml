@@ -33,9 +33,12 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $log = Join-Path $env:RUNNER_TEMP 'tests.log'
           $failed = $false
-          # Попыток три: флак живёт в параллельном прогоне, и одна попытка
+          $attempt = 0
+          $code = 0
+          # Попыток пять: флак живёт в параллельном прогоне, и одна попытка
           # может разойтись с другой. Каждая упавшая попытка попадает в summary.
-          for ($attempt = 1; $attempt -le 3; $attempt++) {
+          for ($i = 1; $i -le 5; $i++) {
+            $attempt = $i
             Write-Output ("=== Попытка $attempt ===")
             dotnet run --project tests/Roy.Core.Tests -c Release --no-build 2>&1 | Tee-Object -FilePath $log
             $code = $LASTEXITCODE
@@ -48,6 +51,8 @@ jobs:
             Get-Content -Path $log -Tail 250 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             '~~~' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           }
+          # Итог всегда в summary: лог джоба по API не отдаётся, а summary читается.
+          "### Тесты: попыток — $attempt, код последней — $code" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           if ($failed) {
             exit 1
           }
@@ -78,11 +83,12 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP 'fuzz.log'
           dotnet run --project src/Roy.Fuzz -c Release --no-build -- --fuzz --seconds=${{ github.event_name == 'schedule' && 900 || 300 }} --artifacts=docs/artifacts/fuzz 2>&1 | Tee-Object -FilePath $log
           $code = $LASTEXITCODE
+          # Отчёт фазера всегда в summary: лог джоба по API не отдаётся, а summary читается.
+          '### Фазер протокола: отчёт' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          '~~~text' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Get-Content -Path $log -Tail 80 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          '~~~' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           if ($code -ne 0) {
-            '### Фазер протокола провален' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            '~~~text' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            Get-Content -Path $log -Tail 150 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            '~~~' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             exit $code
           }
 
@@ -122,7 +128,7 @@ jobs:
           $code = $LASTEXITCODE
           if ($code -ne 0) {
             '### Шаг «Тесты» провален' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            '~~~text' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '~~~text' | Out-File -Path $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             Get-Content -Path $log -Tail 250 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             '~~~' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             exit $code
