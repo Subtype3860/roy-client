@@ -419,7 +419,11 @@ public sealed class CborReader
     {
         error = null;
 
-        if (length > int.MaxValue || _offset + (int)length > _data.Length)
+        // Длина задаётся файлом: сумма со смещением может переполниться, поэтому
+        // сравнение идёт через остаток данных, а не через сложение (AC-13).
+        if (length > int.MaxValue
+            || _offset > _data.Length
+            || length > (ulong)(_data.Length - _offset))
         {
             error = "строка выходит за границы данных";
             bytes = [];

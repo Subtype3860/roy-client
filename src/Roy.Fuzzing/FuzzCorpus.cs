@@ -8,7 +8,7 @@ using Roy.Core.Protocol;
 using Roy.Infrastructure.Crypto;
 using Roy.Infrastructure.Media;
 
-namespace Roy.Core.Tests.Fuzzing;
+namespace Roy.Fuzzing;
 
 /// <summary>
 /// Образец корпуса фаззинга: байты входа и имя парсера, которому они подаются.

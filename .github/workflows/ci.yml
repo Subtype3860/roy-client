@@ -4,6 +4,10 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    # Ночной длинный прогон фазера протокола (AC-13).
+    - cron: '23 3 * * *'
 
 jobs:
   build:
@@ -24,6 +28,41 @@ jobs:
 
       - name: Тесты
         run: dotnet run --project tests/Roy.Core.Tests -c Release --no-build
+
+  fuzz:
+    # Долгий прогон фазера протокола (AC-13): стенд мутирует корпус и ищет
+    # падения, зависания и рост памяти в разборе CBOR, WebM, WebP, JSON и ссылок.
+    # Обычный прогон — 5 минут на цель, ночной — 15 минут на цель.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Установить .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Восстановить зависимости
+        run: dotnet restore src/Roy.Fuzz/Roy.Fuzz.csproj
+
+      - name: Сборка стенда
+        run: dotnet build src/Roy.Fuzz/Roy.Fuzz.csproj -c Release --no-restore
+
+      - name: Фазер протокола
+        run: >
+          dotnet run --project src/Roy.Fuzz -c Release --no-build --
+          --fuzz
+          --seconds=${{ github.event_name == 'schedule' && 900 || 300 }}
+          --artifacts=docs/artifacts/fuzz
+
+      - name: Находки фазера
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: docs/artifacts/fuzz
+          if-no-files-found: ignore
 
   desktop:
     runs-on: windows-latest

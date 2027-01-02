@@ -4,6 +4,8 @@
     <Project Path="src/Roy.Application/Roy.Application.csproj" />
     <Project Path="src/Roy.Core/Roy.Core.csproj" />
     <Project Path="src/Roy.Desktop/Roy.Desktop.csproj" />
+    <Project Path="src/Roy.Fuzz/Roy.Fuzz.csproj" />
+    <Project Path="src/Roy.Fuzzing/Roy.Fuzzing.csproj" />
     <Project Path="src/Roy.Infrastructure/Roy.Infrastructure.csproj" />
     <Project Path="src/Roy.Platform.Abstractions/Roy.Platform.Abstractions.csproj" />
     <Project Path="src/Roy.Platform.Desktop/Roy.Platform.Desktop.csproj" />

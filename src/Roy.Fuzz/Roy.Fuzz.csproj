@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Roy.Fuzz</RootNamespace>
+    <Description>Фазер-стенд протокола: долгий прогон по парсерам (AC-13).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Roy.Fuzzing\Roy.Fuzzing.csproj" />
+  </ItemGroup>
+
+</Project>

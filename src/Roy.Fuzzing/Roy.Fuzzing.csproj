@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Roy.Fuzzing</RootNamespace>
+    <Description>Фазерные цели протокола: корпус, мутатор и цели разбора (AC-13).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Roy.Core\Roy.Core.csproj" />
+    <ProjectReference Include="..\Roy.Infrastructure\Roy.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

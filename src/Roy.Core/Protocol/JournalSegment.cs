@@ -3,6 +3,30 @@ using System.Text;
 namespace Roy.Core.Protocol;
 
 /// <summary>
+/// Чтение меток времени из файла: значение вне диапазона DateTimeOffset — отказ,
+/// разбор не должен падать на подделанной метке (AC-13).
+/// </summary>
+internal static class FileTimestamp
+{
+    /// <summary>Максимальная метка Unix-времени, представимая в DateTimeOffset (год 9999).</summary>
+    private const ulong MaxSeconds = 253402300799UL;
+
+    /// <summary>Читает метку времени из файла; false — значение недопустимо.</summary>
+    public static bool TryRead(ulong seconds, out DateTimeOffset value)
+    {
+        value = default;
+
+        if (seconds > MaxSeconds)
+        {
+            return false;
+        }
+
+        value = DateTimeOffset.FromUnixTimeSeconds((long)seconds);
+        return true;
+    }
+}
+
+/// <summary>
 /// Сегмент журнала (§5.11): канонический CBOR-контейнер
 /// <c>{v, channel, events[], heads[], createdAt}</c>. Сегмент неизменяем,
 /// размер не больше 256 КБ, событий не больше 500. Получатель проверяет каждое
@@ -161,7 +185,12 @@ public sealed record JournalSegment(
                         return false;
                     }
 
-                    createdAt = DateTimeOffset.FromUnixTimeSeconds((long)createdNumber.Value);
+                    if (!FileTimestamp.TryRead(createdNumber.Value, out createdAt))
+                    {
+                        error = "segment-bad-created-at";
+                        return false;
+                    }
+
                     break;
 
                 default:
@@ -360,7 +389,12 @@ public sealed record SegmentPointer(
                         return false;
                     }
 
-                    createdAt = DateTimeOffset.FromUnixTimeSeconds((long)createdNumber.Value);
+                    if (!FileTimestamp.TryRead(createdNumber.Value, out createdAt))
+                    {
+                        error = "pointer-bad-created-at";
+                        return false;
+                    }
+
                     break;
 
                 default:
@@ -515,7 +549,12 @@ public sealed record ChannelHeads(
                         return false;
                     }
 
-                    updatedAt = DateTimeOffset.FromUnixTimeSeconds((long)updatedNumber.Value);
+                    if (!FileTimestamp.TryRead(updatedNumber.Value, out updatedAt))
+                    {
+                        error = "heads-bad-updated-at";
+                        return false;
+                    }
+
                     break;
 
                 default:

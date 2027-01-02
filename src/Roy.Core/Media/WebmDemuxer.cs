@@ -410,7 +410,16 @@ public sealed class WebmDemuxer
         {
             if (child.Id == ClusterTimecodeId)
             {
-                clusterTimecode = (long)Ebml.ReadUInt(data, child);
+                var raw = Ebml.ReadUInt(data, child);
+
+                // Метка кластера задаётся файлом: значение, не помещающееся в
+                // знаковое число, означает повреждённый файл (AC-13).
+                if (raw > long.MaxValue)
+                {
+                    return;
+                }
+
+                clusterTimecode = (long)raw;
                 continue;
             }
 
@@ -515,13 +524,13 @@ public sealed class WebmDemuxer
         var frameCount = data[cursor] + 1;
         cursor += 1;
 
-        var sizes = new List<int>(frameCount);
+var sizes = new List<long>(frameCount);
         if (lacing == 1)
         {
             // Xiph: размеры кодируются суммой байт с признаком продолжения.
             for (var index = 0; index < frameCount - 1; index++)
             {
-                var size = 0;
+                long size = 0;
                 while (cursor < end)
                 {
                     var b = data[cursor++];
@@ -554,7 +563,7 @@ public sealed class WebmDemuxer
             }
 
             cursor += sizeLength;
-            sizes.Add((int)first);
+            sizes.Add((long)first);
 
             long previous = first;
             for (var index = 1; index < frameCount - 1; index++)
@@ -566,7 +575,7 @@ public sealed class WebmDemuxer
 
                 cursor += sizeLength;
                 previous += (long)size;
-                sizes.Add((int)previous);
+                sizes.Add(previous);
             }
         }
 
@@ -575,7 +584,10 @@ public sealed class WebmDemuxer
         {
             // Последний кадр ладинга занимает остаток блока.
             var size = index < sizes.Count ? sizes[index] : end - cursor;
-            if (size < 0 || cursor + size > end)
+
+            // Границы кадра проверяются в длинной арифметике: сложение может
+            // переполниться и выпустить кадр за пределы файла (AC-13).
+            if (size < 0 || (long)cursor + size > end)
             {
                 break;
             }
@@ -588,9 +600,9 @@ public sealed class WebmDemuxer
                 defaultDuration,
                 isKeyFrame && index == 0,
                 cursor,
-                size);
+                (int)size);
 
-            cursor += size;
+            cursor += (int)size;
         }
     }
 
@@ -605,13 +617,47 @@ public sealed class WebmDemuxer
         int length)
     {
         var ticks = clusterTimecode + relativeTimecode;
-        var timeMs = ticks * _timecodeScaleNs / 1_000_000;
 
-        var durationMs = durationTicks is { } explicitDuration
-            ? explicitDuration * _timecodeScaleNs / 1_000_000
-            : defaultDuration / 1_000_000;
+        // Метка времени задаётся файлом: кадр раньше начала или дальше предела
+        // означает повреждённый файл — такой кадр пропускаем (AC-13).
+        if (!TryToMilliseconds(ticks, _timecodeScaleNs, out var timeMs))
+        {
+            return;
+        }
+
+        long durationMs;
+        if (durationTicks is { } explicitDuration)
+        {
+            durationMs = TryToMilliseconds(explicitDuration, _timecodeScaleNs, out var explicitMs)
+                ? explicitMs
+                : 0;
+        }
+        else
+        {
+            durationMs = defaultDuration / 1_000_000;
+        }
 
         _frames.Add(new WebmFrame(trackNumber, timeMs, durationMs, offset, length, isKeyFrame));
+    }
+
+    /// <summary>Предел метки времени кадра, мс: сутки.</summary>
+    private const long MaxFrameTimeMs = 24L * 60 * 60 * 1000;
+
+    /// <summary>
+    /// Переводит метку времени в миллисекунды без переполнения. False — метка
+    /// неразумна: файл повреждён, кадр брать нельзя (AC-13).
+    /// </summary>
+    private static bool TryToMilliseconds(long ticks, long scaleNs, out long timeMs)
+    {
+        timeMs = 0;
+
+        if (ticks < 0 || scaleNs <= 0 || ticks > long.MaxValue / scaleNs)
+        {
+            return false;
+        }
+
+        timeMs = ticks * scaleNs / 1_000_000;
+        return timeMs <= MaxFrameTimeMs;
     }
 
     /// <summary>Кодек EBML к короткому имени: V_VP9 → vp9, A_OPUS → opus.</summary>

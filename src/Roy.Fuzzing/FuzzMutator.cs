@@ -1,4 +1,4 @@
-namespace Roy.Core.Tests.Fuzzing;
+namespace Roy.Fuzzing;
 
 /// <summary>
 /// Мутатор фаззера (AC-13): правка битов и байтов, вставка и удаление кусков,

@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Roy.Core\Roy.Core.csproj" />
+    <ProjectReference Include="..\..\src\Roy.Fuzzing\Roy.Fuzzing.csproj" />
     <ProjectReference Include="..\..\src\Roy.Infrastructure\Roy.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Roy.Ui\Roy.Ui.csproj" />
     <ProjectReference Include="..\..\src\Roy.Platform.Desktop\Roy.Platform.Desktop.csproj" />
