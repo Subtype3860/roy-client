@@ -101,12 +101,21 @@ public static class AppComposition
         // Проверка орфографии офлайн: словарь Hunspell ru_RU (§6.11, SP-01).
         // На настольной ОС словарь лежит рядом с программой, на телефоне —
         // распаковывается из ресурсов сборки.
+        // Пользовательский словарь (P1, §7.2): имена и термины, которые не опечатки.
+        var userWords = new UserSpellDictionary(store);
+
         var spellChecker = new HunspellSpellChecker(
             Path.Combine(AppContext.BaseDirectory, "Spelling"),
-            paths.CacheDirectory);
+            paths.CacheDirectory,
+            userWords);
         _ = spellChecker.EnsureLoadedAsync();
 
-        var comments = new CommentsViewModel(readComments, publishComment, spellChecker, () => shell?.BackToFeed());
+        var comments = new CommentsViewModel(
+            readComments,
+            publishComment,
+            spellChecker,
+            () => shell?.BackToFeed(),
+            userWords);
         var channels = new ChannelsViewModel(
             acceptInvite,
             unsubscribe,
@@ -238,7 +247,8 @@ public static class AppComposition
             async () => await feedViewModel.RefreshAsync().ConfigureAwait(true),
             () => shell?.BackToFeed(),
             publishMedia,
-            new AvaloniaFilePicker());
+            new AvaloniaFilePicker(),
+            userWords);
 
         shell = new MainWindowViewModel(
             bootstrap,

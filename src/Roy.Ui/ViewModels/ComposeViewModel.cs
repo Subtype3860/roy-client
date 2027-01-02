@@ -64,14 +64,15 @@ public sealed partial class ComposeViewModel : ViewModelBase
         Func<Task>? onPublished = null,
         Action? onCancel = null,
         PublishMediaPost? publishMedia = null,
-        IFilePicker? picker = null)
+        IFilePicker? picker = null,
+        IUserSpellDictionary? userWords = null)
     {
         _publish = publish;
         _publishMedia = publishMedia;
         _picker = picker;
         _onPublished = onPublished;
         _onCancel = onCancel;
-        Spell = new SpellCheckSession(spellChecker);
+        Spell = new SpellCheckSession(spellChecker, userWords);
 
         Editor = new MediaEditorViewModel
         {
@@ -104,6 +105,13 @@ public sealed partial class ComposeViewModel : ViewModelBase
 
         Text = SpellCheckSession.Replace(Text, issue, suggestion);
         Spell.SelectedIssue = null;
+    }
+
+    /// <summary>«В словарь»: слово перестаёт считаться опечаткой (P1, AC-12).</summary>
+    [RelayCommand]
+    private async Task AddWordToDictionaryAsync()
+    {
+        await Spell.AddToDictionaryAsync(Spell.SelectedIssue).ConfigureAwait(true);
     }
 
     /// <summary>Вложения новости: до 5 фото и 1 видео (§4.4, CO-01).</summary>

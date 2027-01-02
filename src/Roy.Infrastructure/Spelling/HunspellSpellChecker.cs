@@ -17,6 +17,7 @@ public sealed class HunspellSpellChecker : ISpellChecker
     private string _affPath;
     private string _dicPath;
     private readonly string _extractDirectory;
+    private readonly IUserSpellDictionary? _userWords;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private WordList? _list;
@@ -27,7 +28,10 @@ public sealed class HunspellSpellChecker : ISpellChecker
     /// </summary>
     /// <param name="dictionaryDirectory">Каталог со словарём; пусто — только ресурсы сборки.</param>
     /// <param name="extractDirectory">Каталог для распаковки словаря; пусто — системный временный.</param>
-    public HunspellSpellChecker(string? dictionaryDirectory = null, string? extractDirectory = null)
+    public HunspellSpellChecker(
+        string? dictionaryDirectory = null,
+        string? extractDirectory = null,
+        IUserSpellDictionary? userWords = null)
     {
         _affPath = string.IsNullOrEmpty(dictionaryDirectory)
             ? string.Empty
@@ -38,6 +42,7 @@ public sealed class HunspellSpellChecker : ISpellChecker
         _extractDirectory = string.IsNullOrEmpty(extractDirectory)
             ? Path.Combine(Path.GetTempPath(), "roy-spelling")
             : extractDirectory;
+        _userWords = userWords;
     }
 
     /// <summary>Словарь загружен и проверка доступна.</summary>
@@ -99,6 +104,12 @@ public sealed class HunspellSpellChecker : ISpellChecker
             foreach (var word in SpellTokenizer.Extract(text))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+                // Слово из пользовательского словаря опечаткой не считается (P1, AC-12).
+                if (_userWords?.Contains(word.Word) == true)
+                {
+                    continue;
+                }
 
                 if (list.Check(word.Word))
                 {

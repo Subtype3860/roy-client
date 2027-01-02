@@ -13,7 +13,7 @@ namespace Roy.Infrastructure.Storage;
 /// Локальное хранилище на LiteDB (§5.6, §7.2). Шифрование at rest на уровне коллекций — пункт PoC
 /// этапа 0 (Q-10); секреты шифруются отдельно платформенным хранилищем.
 /// </summary>
-public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistoryStore, IDisposable
+public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistoryStore, IUserWordStore, IDisposable
 {
     private readonly LiteDatabase _database;
 
@@ -48,6 +48,9 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
     private ILiteCollection<SubscriptionDoc> Subscriptions => _database.GetCollection<SubscriptionDoc>("subscriptions");
 
     private ILiteCollection<SettingDoc> Settings => _database.GetCollection<SettingDoc>("settings");
+
+    /// <summary>Слова пользовательского словаря (§7.2, spell_user_dict).</summary>
+    private ILiteCollection<SpellUserWordDoc> SpellUserWords => _database.GetCollection<SpellUserWordDoc>("spell_user_dict");
 
     private ILiteCollection<ConflictDoc> Conflicts => _database.GetCollection<ConflictDoc>("conflicts");
 
@@ -718,6 +721,33 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
     public Task<string?> GetSettingAsync(string key, CancellationToken cancellationToken = default)
         => Task.FromResult(Settings.FindById(key)?.Value);
 
+    /// <summary>Сохраняет слово пользовательского словаря (§7.2).</summary>
+    public Task SaveUserWordAsync(string word, CancellationToken cancellationToken = default)
+    {
+        SpellUserWords.Upsert(new SpellUserWordDoc
+        {
+            Id = word.ToLowerInvariant(),
+            Word = word.ToLowerInvariant(),
+        });
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Убирает слово из пользовательского словаря (§7.2).</summary>
+    public Task RemoveUserWordAsync(string word, CancellationToken cancellationToken = default)
+    {
+        SpellUserWords.Delete(word.ToLowerInvariant());
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Слова пользовательского словаря (§7.2).</summary>
+    public Task<IReadOnlyList<string>> LoadUserWordsAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<string>>(
+            SpellUserWords.FindAll()
+                .Select(doc => doc.Word)
+                .OrderBy(word => word, StringComparer.OrdinalIgnoreCase)
+                .ToArray());
+
     public Task SaveBlockAsync(ChannelBlock block, CancellationToken cancellationToken = default)
     {
         Blocks.Upsert(new BlockDoc
@@ -1025,6 +1055,14 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
         public string Id { get; set; } = string.Empty;
 
         public string Value { get; set; } = string.Empty;
+    }
+
+    /// <summary>Слово пользовательского словаря: имена и термины, которые не опечатки.</summary>
+    private sealed class SpellUserWordDoc
+    {
+        public string Id { get; set; } = string.Empty;
+
+        public string Word { get; set; } = string.Empty;
     }
 
     /// <summary>Конфликтное событие: тот же id, иное тело или иная подпись (§5.3).</summary>

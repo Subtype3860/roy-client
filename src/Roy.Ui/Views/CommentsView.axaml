@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:Roy.Ui.Controls"
+             xmlns:automation="using:Avalonia.Automation"
              x:Class="Roy.Ui.Views.CommentsView">
 
     <Grid RowDefinitions="Auto,Auto,*,Auto">
@@ -59,16 +60,23 @@
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <TextBlock Text="Aa" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Top" />
                     <StackPanel Spacing="3">
-                        <TextBlock Text="{Binding Spell.SelectedIssue.Word, StringFormat='Ошибка в слове: {0}'}"
-                                   Foreground="{StaticResource DangerBrush}" TextDecorations="Underline"
-                                   FontWeight="SemiBold" FontSize="14" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding Spell.SelectedIssue.Word, StringFormat='Ошибка в слове: {0}'}"
+                                       Foreground="{StaticResource DangerBrush}" TextDecorations="Underline"
+                                       FontWeight="SemiBold" FontSize="14" />
+                            <Button Content="В словарь" FontSize="12" Padding="12,8"
+                                    MinHeight="48" MinWidth="48"
+                                    Command="{Binding AddWordToDictionaryCommand}"
+                                    automation:AutomationProperties.Name="Добавить слово в словарь" />
+                        </StackPanel>
                         <TextBlock Text="Возможно, вы имели в виду" Classes="muted" FontSize="12" />
                         <ItemsControl ItemsSource="{Binding Spell.SelectedIssue.Suggestions}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
                                         <TextBlock Text="{Binding}" FontSize="13" VerticalAlignment="Center" />
-                                        <Button Content="Заменить" FontSize="12" Padding="10,3" MinHeight="0"
+                                        <Button Content="Заменить" FontSize="12" Padding="12,8"
+                                                MinHeight="48" MinWidth="48"
                                                 Command="{Binding $parent[ItemsControl].DataContext.ReplaceSuggestionCommand}"
                                                 CommandParameter="{Binding}" />
                                     </StackPanel>

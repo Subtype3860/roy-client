@@ -15,12 +15,17 @@ public sealed partial class SpellCheckSession : ViewModelBase
     public const int DebounceMilliseconds = 250;
 
     private readonly ISpellChecker _checker;
+    private readonly IUserSpellDictionary? _userWords;
     private CancellationTokenSource? _pending;
 
-    public SpellCheckSession(ISpellChecker checker)
+    public SpellCheckSession(ISpellChecker checker, IUserSpellDictionary? userWords = null)
     {
         _checker = checker;
+        _userWords = userWords;
     }
+
+    /// <summary>Доступен ли пользовательский словарь: слова можно добавлять (P1, AC-12).</summary>
+    public bool CanAddToDictionary => _userWords is not null;
 
     /// <summary>Найденные опечатки в текущем тексте.</summary>
     public ObservableCollection<SpellIssue> Issues { get; } = [];
@@ -78,4 +83,35 @@ public sealed partial class SpellCheckSession : ViewModelBase
     /// <summary>Заменяет слово на вариант из подсказки.</summary>
     public static string Replace(string text, SpellIssue issue, string replacement)
         => text[..issue.Start] + replacement + text[issue.End..];
+
+    /// <summary>
+    /// Добавляет слово в пользовательский словарь: оно больше не считается опечаткой
+    /// и сохраняется локально (P1, AC-12).
+    /// </summary>
+    public async Task<bool> AddToDictionaryAsync(SpellIssue? issue)
+    {
+        if (issue is null || _userWords is null)
+        {
+            return false;
+        }
+
+        if (!await _userWords.AddAsync(issue.Word).ConfigureAwait(true))
+        {
+            return false;
+        }
+
+        Issues.Remove(issue);
+        OnPropertyChanged(nameof(HasIssues));
+
+        StatusText = Issues.Count == 0
+            ? "Ошибок нет"
+            : $"Ошибок: {Issues.Count}";
+
+        if (SelectedIssue == issue)
+        {
+            SelectedIssue = null;
+        }
+
+        return true;
+    }
 }

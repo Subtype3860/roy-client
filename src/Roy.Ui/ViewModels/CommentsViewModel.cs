@@ -40,12 +40,13 @@ public sealed partial class CommentsViewModel : ViewModelBase
         ReadComments readComments,
         PublishComment publishComment,
         ISpellChecker spellChecker,
-        Action? onClose = null)
+        Action? onClose = null,
+        IUserSpellDictionary? userWords = null)
     {
         _readComments = readComments;
         _publishComment = publishComment;
         _onClose = onClose;
-        Spell = new SpellCheckSession(spellChecker);
+        Spell = new SpellCheckSession(spellChecker, userWords);
     }
 
     /// <summary>Проверка орфографии комментария (CM-06, AC-12).</summary>
@@ -70,6 +71,13 @@ public sealed partial class CommentsViewModel : ViewModelBase
 
         Input = SpellCheckSession.Replace(Input, issue, suggestion);
         Spell.SelectedIssue = null;
+    }
+
+    /// <summary>«В словарь»: слово перестаёт считаться опечаткой (P1, AC-12).</summary>
+    [RelayCommand]
+    private async Task AddWordToDictionaryAsync()
+    {
+        await Spell.AddToDictionaryAsync(Spell.SelectedIssue).ConfigureAwait(true);
     }
 
     public ObservableCollection<CommentRow> Items { get; } = [];
