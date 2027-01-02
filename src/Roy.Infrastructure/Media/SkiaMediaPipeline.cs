@@ -13,10 +13,19 @@ namespace Roy.Infrastructure.Media;
 /// </summary>
 public sealed class SkiaMediaPipeline : IMediaPipeline
 {
+    /// <summary>
+    /// Причина последней неудачной конвертации: пусто, если последняя конвертация удалась.
+    /// Отказ обязан объяснять себя — безымянный null нельзя ни разобрать, ни исправить.
+    /// </summary>
+    public string? LastError { get; private set; }
+
     public PhotoConversionResult? ConvertPhoto(byte[] source)
     {
+        LastError = null;
+
         if (source is null || source.Length == 0)
         {
+            LastError = "исходник пуст";
             return null;
         }
 
@@ -25,14 +34,16 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
         {
             decoded = SKBitmap.Decode(source);
         }
-        catch (Exception)
+        catch (Exception e)
         {
             // Повреждённый или неподдерживаемый файл: конвертация не выполняется (§5.8).
+            LastError = "декодирование не удалось: " + e.GetType().Name + ": " + e.Message;
             return null;
         }
 
         if (decoded is null || decoded.Width <= 0 || decoded.Height <= 0)
         {
+            LastError = "декодирование не удалось: файл не распознан";
             decoded?.Dispose();
             return null;
         }
@@ -73,7 +84,7 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
     }
 
     /// <summary>Полноразмерное фото: WebP, длинная сторона ≤ 2048, размер ≤ 5 МБ.</summary>
-    private static EncodedImage? EncodePhoto(SKBitmap source)
+    private EncodedImage? EncodePhoto(SKBitmap source)
     {
         var (width, height) = Scale(source.Width, source.Height, MediaLimits.MaxPhotoLongSide);
         var quality = MediaLimits.PhotoQuality;
@@ -98,11 +109,12 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
             height = nextHeight;
         }
 
+        LastError = "фото не вписывается в лимит " + MediaLimits.MaxPhotoBytes + " байт";
         return null;
     }
 
     /// <summary>Превью: WebP ≤ 64 КБ (§4.4).</summary>
-    private static EncodedImage? EncodePreview(SKBitmap source)
+    private EncodedImage? EncodePreview(SKBitmap source)
     {
         var (width, height) = Scale(source.Width, source.Height, MediaLimits.PreviewLongSide);
         var quality = MediaLimits.PreviewQuality;
@@ -126,17 +138,44 @@ public sealed class SkiaMediaPipeline : IMediaPipeline
             height = nextHeight;
         }
 
+        LastError = "превью не вписывается в лимит " + ProtocolLimits.MaxPreviewBytesPerImage + " байт";
         return null;
     }
 
-    private static EncodedImage? Encode(SKBitmap source, int width, int height, int quality)
+    private EncodedImage? Encode(SKBitmap source, int width, int height, int quality)
     {
         using var resized = source.Resize(
             new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul),
             new SKSamplingOptions(SKFilterMode.Linear));
 
-        using var data = resized.Encode(SKEncodedImageFormat.Webp, quality);
-        return data is null ? null : new EncodedImage(data.ToArray(), width, height);
+        if (resized is null)
+        {
+            LastError = "масштабирование до " + width + "x" + height + " не удалось";
+            return null;
+        }
+
+        SKData? data;
+        try
+        {
+            data = resized.Encode(SKEncodedImageFormat.Webp, quality);
+        }
+        catch (Exception e)
+        {
+            LastError = "кодирование WebP " + width + "x" + height + " не удалось: "
+                + e.GetType().Name + ": " + e.Message;
+            return null;
+        }
+
+        if (data is null)
+        {
+            LastError = "кодирование WebP " + width + "x" + height + " (качество " + quality + ") не удалось";
+            return null;
+        }
+
+        using (data)
+        {
+            return new EncodedImage(data.ToArray(), width, height);
+        }
     }
 
     /// <summary>Пропорциональное масштабирование под предел длинной стороны.</summary>

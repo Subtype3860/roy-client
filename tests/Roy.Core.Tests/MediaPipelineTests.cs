@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Roy.Application.Abstractions;
 using Roy.Core.Media;
 using Roy.Infrastructure.Media;
 using SkiaSharp;
@@ -18,10 +19,9 @@ public sealed class MediaPipelineTests
         var source = CreateBitmap(3200, 2400, withColorProfile: true);
         var pipeline = new SkiaMediaPipeline();
 
-        var result = pipeline.ConvertPhoto(source);
+        var result = Конвертировать(pipeline, source);
 
-        Assert.NotNull(result);
-        Assert.Equal("RIFF", Encoding.ASCII.GetString(result!.Photo, 0, 4));
+        Assert.Equal("RIFF", Encoding.ASCII.GetString(result.Photo, 0, 4));
         Assert.Equal("WEBP", Encoding.ASCII.GetString(result.Photo, 8, 4));
 
         // Длинная сторона уменьшается до 2048 px (§5.7).
@@ -42,14 +42,13 @@ public sealed class MediaPipelineTests
     [Fact]
     public void Превью_не_превышает_64_КБ_и_тоже_без_метаданных()
     {
-        // Шумное изображение — худший случай для превью.
+        // Шумное изображение — худший случай для размера превью.
         var source = CreateNoisyBitmap(2400, 1800);
         var pipeline = new SkiaMediaPipeline();
 
-        var result = pipeline.ConvertPhoto(source);
+        var result = Конвертировать(pipeline, source);
 
-        Assert.NotNull(result);
-        Assert.NotEmpty(result!.Preview);
+        Assert.NotEmpty(result.Preview);
         Assert.True(
             result.Preview.Length <= ProtocolLimitsPreviewLimit,
             $"Превью {result.Preview.Length} байт больше лимита 64 КБ.");
@@ -82,10 +81,9 @@ public sealed class MediaPipelineTests
         Assert.NotNull(decoded?.ColorSpace);
 
         var pipeline = new SkiaMediaPipeline();
-        var result = pipeline.ConvertPhoto(pngBytes);
+        var result = Конвертировать(pipeline, pngBytes);
 
-        Assert.NotNull(result);
-        Assert.DoesNotContain("ICCP", Encoding.ASCII.GetString(result!.Photo), StringComparison.Ordinal);
+        Assert.DoesNotContain("ICCP", Encoding.ASCII.GetString(result.Photo), StringComparison.Ordinal);
         Assert.Empty(MediaValidator.ValidatePhoto(result.Photo).NotesList);
     }
 
@@ -131,6 +129,19 @@ public sealed class MediaPipelineTests
     }
 
     private const int ProtocolLimitsPreviewLimit = 64 * 1024;
+
+    /// <summary>
+    /// Конвертация с внятной причиной отказа: безымянный null не разобрать,
+    /// а отказ приходит из-под тяжёлой нагрузки и обязан объяснять себя.
+    /// </summary>
+    private static PhotoConversionResult Конвертировать(SkiaMediaPipeline pipeline, byte[] source)
+    {
+        var result = pipeline.ConvertPhoto(source);
+
+        Assert.True(result is not null, $"Конвертация не удалась: {pipeline.LastError}");
+
+        return result!;
+    }
 
     private static byte[] CreateBitmap(int width, int height, bool withColorProfile)
     {
