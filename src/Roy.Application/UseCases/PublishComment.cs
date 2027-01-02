@@ -112,13 +112,6 @@ public sealed class PublishComment
         CancellationToken cancellationToken)
     {
         var heads = await _store.LoadChannelHeadsAsync(channelId, cancellationToken).ConfigureAwait(false);
-
-        if (string.IsNullOrEmpty(postId) || heads.Contains(postId, StringComparer.Ordinal))
-        {
-            return heads;
-        }
-
-        var parents = new List<string>(heads) { postId };
-        return parents;
+        return ChannelParents.WithPost(heads, postId);
     }
 }

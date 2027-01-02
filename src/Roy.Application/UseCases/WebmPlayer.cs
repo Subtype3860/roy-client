@@ -56,6 +56,13 @@ public sealed class WebmPlayer
     /// <summary>Идёт ли шаг воспроизведения: одновременно шагов быть не может.</summary>
     private int _advancing;
 
+    /// <summary>
+    /// После перемотки сначала показывается опорный кадр: полная группа кадров
+    /// декодируется следующим шагом, иначе картинка замирает на всё время
+    /// декодирования (PL-03, §10.1: отклик перемотки ≤ 300 мс).
+    /// </summary>
+    private bool _coarseSeekPending;
+
     public WebmPlayer(
         IVideoFrameDecoder videoDecoder,
         IClock clock,
@@ -223,6 +230,7 @@ public sealed class WebmPlayer
         PositionMs = target;
         _playbackStartPositionMs = target;
         _playbackStartClockMs = MonotonicMs();
+        _coarseSeekPending = true;
 
         // Дальше опорного кадра идти нельзя: опорные кадры нужны декодеру.
         var keyFrame = _videoFrames.LastOrDefault(frame => frame.IsKeyFrame && frame.TimeMs <= target);
@@ -393,6 +401,14 @@ public sealed class WebmPlayer
                     .Where(frame => frame.TimeMs >= keyFrame.TimeMs && frame.TimeMs <= positionMs)
                     .ToList();
             }
+        }
+
+        // После перемотки первым показывается опорный кадр: он декодируется
+        // сразу, а остальные кадры группы — следующим шагом (PL-03).
+        if (_coarseSeekPending && pending.Count > 1)
+        {
+            pending = [pending[0]];
+            _coarseSeekPending = false;
         }
 
         DecodedVideoFrame? last = null;

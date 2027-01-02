@@ -338,7 +338,9 @@ public sealed class PublishMediaPost
             Epoch = manifest.Epoch,
             Lamport = await _store.NextLamportAsync(identity.ChannelId, cancellationToken).ConfigureAwait(false),
             // Родители — головы канала: журнал остаётся связным (§5.11).
-            Parents = await _store.LoadChannelHeadsAsync(identity.ChannelId, cancellationToken).ConfigureAwait(false),
+            // Число голов ограничено лимитом parents[] (§4.4).
+            Parents = ChannelParents.Limit(
+                await _store.LoadChannelHeadsAsync(identity.ChannelId, cancellationToken).ConfigureAwait(false)),
             CreatedAt = _clock.UtcNow,
             Body = new JsonObject
             {

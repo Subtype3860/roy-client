@@ -21,6 +21,16 @@ public sealed partial class FeedViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isMyChannelOnly;
 
+    /// <summary>Размер страницы ленты (FE-06).</summary>
+    private const int PageSize = 50;
+
+    /// <summary>Положение ленты: сколько постов взято из каждого канала (FE-06).</summary>
+    private FeedCursor _cursor = FeedCursor.Empty;
+
+    /// <summary>Есть ли ещё посты за текущей страницей.</summary>
+    [ObservableProperty]
+    private bool _hasMoreItems = true;
+
     /// <summary>Фильтр по каналу из навигации широкой раскладки (§9.6).</summary>
     [ObservableProperty]
     private string? _channelFilter;
@@ -47,11 +57,38 @@ public sealed partial class FeedViewModel : ViewModelBase
     public async Task RefreshAsync()
     {
         Items.Clear();
-        var feed = await _readFeed
-            .RunAsync(IsMyChannelOnly ? MyChannelId : ChannelFilter)
+        _cursor = FeedCursor.Empty;
+        HasMoreItems = true;
+
+        await LoadPageAsync().ConfigureAwait(true);
+
+        IsEmpty = Items.Count == 0;
+        OnPropertyChanged(nameof(ActiveFilter));
+    }
+
+    /// <summary>
+    /// Догрузка следующей страницы ленты (FE-06): список большой, поэтому
+    /// посты приходят порциями, а не разом.
+    /// </summary>
+    [RelayCommand]
+    public async Task LoadMoreAsync()
+    {
+        if (!HasMoreItems)
+        {
+            return;
+        }
+
+        await LoadPageAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>Загружает очередную страницу ленты и добавляет её в список.</summary>
+    private async Task LoadPageAsync()
+    {
+        var page = await _readFeed
+            .RunPageAsync(IsMyChannelOnly ? MyChannelId : ChannelFilter, _cursor, PageSize)
             .ConfigureAwait(true);
 
-        foreach (var item in feed)
+        foreach (var item in page.Items)
         {
             var post = PostItem.From(item);
 
@@ -67,8 +104,8 @@ public sealed partial class FeedViewModel : ViewModelBase
             Items.Add(post);
         }
 
-        IsEmpty = Items.Count == 0;
-        OnPropertyChanged(nameof(ActiveFilter));
+        _cursor = page.Cursor;
+        HasMoreItems = page.Items.Count == PageSize;
     }
 
     [RelayCommand]

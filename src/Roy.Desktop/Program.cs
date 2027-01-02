@@ -72,14 +72,17 @@ internal sealed class Program
             }
         }
 
-        // Стенд замера бюджетов §10.1 (AC-22): конвертация, публикация фото,
-        // запуск плеера и раздача в локальной сети. Запускается без окна.
+        // Стенды замеров §10.1: бюджеты медиа (AC-22) и показатели интерфейса
+        // (AC-15) — конвертация, публикация, лента, орфография, перемотка.
+        // Запускаются без окна.
         var benchOptions = BenchOptions.TryParse(args);
         if (benchOptions is not null)
         {
             try
             {
-                return MediaBenchHost.RunAsync(benchOptions).GetAwaiter().GetResult();
+                return benchOptions.Kind == BenchKind.Ui
+                    ? UiBenchHost.RunAsync(benchOptions).GetAwaiter().GetResult()
+                    : MediaBenchHost.RunAsync(benchOptions).GetAwaiter().GetResult();
             }
             catch (Exception ex)
             {

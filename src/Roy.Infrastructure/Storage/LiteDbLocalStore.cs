@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LiteDB;
 using Roy.Application.Abstractions;
+using Roy.Application.Feed;
 using Roy.Core.Channels;
 using Roy.Core.Messages;
 using Roy.Core.Protocol;
@@ -33,6 +34,9 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
                 Connection = ConnectionType.Direct,
             },
             new BsonMapper());
+
+        EnsureEventIndexes();
+        MigrateCommentPostIds();
     }
 
     private ILiteCollection<IdentityDoc> Identities => _database.GetCollection<IdentityDoc>("identity");
@@ -283,6 +287,7 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
             PayloadJson = CanonicalJson.SerializeToString(payload),
             Signature = evt.Signature,
             Archived = false,
+            PostId = JsonRead.String(payload, "postId"),
         });
 
         return Task.CompletedTask;
@@ -297,19 +302,197 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
 
         foreach (var doc in events)
         {
+            var stored = ToStoredEvent(doc);
+            if (stored is not null)
+            {
+                result.Add(stored);
+            }
+        }
+
+        return Task.FromResult<IReadOnlyList<StoredEvent>>(result);
+    }
+
+    /// <summary>
+    /// Страница новостей канала: посты по времени убывания (FE-06). Запрос идёт
+    /// по индексам базы, поэтому страница стоит столько же, сколько и один пост.
+    /// </summary>
+    public Task<IReadOnlyList<StoredEvent>> LoadPostEventsPageAsync(
+        string channelId,
+        FeedPosition? before,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0)
+        {
+            return Task.FromResult<IReadOnlyList<StoredEvent>>([]);
+        }
+
+        var result = new List<StoredEvent>();
+
+        // Посты не новее курсора: диапазон по индексу времени ведёт прямо к
+        // нужному месту, поэтому стоимость страницы не зависит от глубины
+        // ленты (FE-06).
+        var query = before is null
+            ? PageQuery(channelId, null)
+            : PageQuery(channelId, Query.LTE("CreatedAt", before.CreatedAt.UtcDateTime));
+
+        var skip = 0;
+        var boundaryPassed = before is null;
+
+        while (result.Count < limit)
+        {
+            var docs = Events.Find(query, skip, limit + 1).ToList();
+            if (docs.Count == 0)
+            {
+                break;
+            }
+
+            var start = 0;
+
+            if (!boundaryPassed)
+            {
+                // Курсорный пост — граница страницы: берём то, что идёт после
+                // него. Посты с одинаковой меткой времени стоят рядом, поэтому
+                // граница ищется по идентификатору (FE-06).
+                var index = docs.FindIndex(x =>
+                    string.Equals(x.Id, before!.EventId, StringComparison.Ordinal));
+
+                if (index < 0)
+                {
+                    // Курсорный пост не попал в окно: окно узкое, идём ниже.
+                    skip += docs.Count;
+                    continue;
+                }
+
+                start = index + 1;
+                boundaryPassed = true;
+            }
+
+            for (var position = start; position < docs.Count && result.Count < limit; position++)
+            {
+                AddStored(result, docs[position]);
+            }
+
+            if (result.Count >= limit)
+            {
+                break;
+            }
+
+            // Страница не добрана: следующая порция идёт ниже окна.
+            skip += docs.Count;
+        }
+
+        return Task.FromResult<IReadOnlyList<StoredEvent>>(result);
+    }
+
+    /// <summary>
+    /// Запрос страницы ленты: посты канала по времени убывания. Диапазон по
+    /// времени выбирается индексом, поэтому страница стоит одинаково на любой
+    /// глубине ленты (FE-06).
+    /// </summary>
+    private static Query PageQuery(string channelId, BsonExpression? range)
+    {
+        var query = new Query
+        {
+            OrderBy = BsonExpression.Create("$.CreatedAt"),
+            Order = -1,
+        };
+        query.Where.Add(Query.EQ("ChannelId", channelId));
+        query.Where.Add(Query.EQ("Type", EventTypes.PostCreate));
+        query.Where.Add(Query.EQ("Archived", false));
+
+        if (range is not null)
+        {
+            query.Where.Add(range);
+        }
+
+        return query;
+    }
+
+    /// <summary>Добавляет событие в страницу: повреждённая запись пропускается.</summary>
+    private static void AddStored(List<StoredEvent> result, EventDoc doc)
+    {
+        var stored = ToStoredEvent(doc);
+        if (stored is not null)
+        {
+            result.Add(stored);
+        }
+    }
+
+    /// <summary>Сколько комментариев у новости: счётчик по индексу (CM-01, FE-02).</summary>
+    public Task<int> CountCommentsAsync(
+        string channelId,
+        string postId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(postId))
+        {
+            return Task.FromResult(0);
+        }
+
+        // Счётчик идёт по индексу postId: запрос «канал + тип + пост» через
+        // выражение перебирал коллекцию событий целиком и стоил сотни
+        // миллисекунд на пост (CM-01, FE-02).
+        var query = new Query();
+        query.Where.Add(Query.EQ("PostId", postId));
+        query.Where.Add(Query.EQ("Type", EventTypes.PostComment));
+        query.Where.Add(Query.EQ("ChannelId", channelId));
+        query.Where.Add(Query.EQ("Archived", false));
+
+        return Task.FromResult(Events.Count(query));
+    }
+
+    /// <summary>Событие базы в подписанное событие: null — запись повреждена.</summary>
+    private static StoredEvent? ToStoredEvent(EventDoc doc)
+    {
+        var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
+        if (payload is null)
+        {
+            return null;
+        }
+
+        return new StoredEvent(
+            new SignedEvent(payload, doc.Id, doc.Signature),
+            doc.ReceivedAt,
+            doc.Archived);
+    }
+
+    /// <summary>
+    /// Индексы событий: постраничная загрузка ленты и счётчики комментариев (FE-06).
+    /// </summary>
+    private void EnsureEventIndexes()
+    {
+        Events.EnsureIndex(x => x.ChannelId);
+        Events.EnsureIndex(x => x.Type);
+        Events.EnsureIndex(x => x.CreatedAt);
+        Events.EnsureIndex(x => x.PostId);
+
+        // Составной индекс страницы ленты (FE-06).
+        Events.EnsureIndex("feed", x => new { x.ChannelId, x.Type, x.Archived, x.CreatedAt });
+    }
+
+    /// <summary>
+    /// Комментарии, сохранённые до появления поля, восстанавливают новость из
+    /// подписанного события: счётчик не должен обнуляться после обновления (FE-02).
+    /// </summary>
+    private void MigrateCommentPostIds()
+    {
+        var stale = Events.FindAll()
+            .Where(x => x.Type == EventTypes.PostComment && x.PostId == string.Empty)
+            .ToList();
+
+        foreach (var doc in stale)
+        {
             var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
-            if (payload is null)
+            var postId = payload is null ? string.Empty : JsonRead.String(payload, "postId");
+            if (string.IsNullOrEmpty(postId))
             {
                 continue;
             }
 
-            result.Add(new StoredEvent(
-                new SignedEvent(payload, doc.Id, doc.Signature),
-                doc.ReceivedAt,
-                doc.Archived));
+            doc.PostId = postId;
+            Events.Update(doc);
         }
-
-        return Task.FromResult<IReadOnlyList<StoredEvent>>(result);
     }
 
     /// <summary>
@@ -319,7 +502,7 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
     public Task<IReadOnlyList<string>> LoadChannelHeadsAsync(string channelId, CancellationToken cancellationToken = default)
     {
         var parents = new HashSet<string>(StringComparer.Ordinal);
-        var ids = new List<string>();
+        var ids = new List<(string Id, DateTimeOffset CreatedAt)>();
 
         foreach (var doc in Events.FindAll()
             .Where(x => string.Equals(x.ChannelId, channelId, StringComparison.Ordinal)))
@@ -329,7 +512,7 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
                 continue;
             }
 
-            ids.Add(doc.Id);
+            ids.Add((doc.Id, doc.CreatedAt));
 
             var payload = JsonNode.Parse(doc.PayloadJson)?.AsObject();
             if (payload?["parents"] is not JsonArray array)
@@ -347,7 +530,14 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
             }
         }
 
-        return Task.FromResult<IReadOnlyList<string>>(ids.Where(id => !parents.Contains(id)).ToArray());
+        // Головы отдаются от свежих к старым: при ограничении parents[] (§4.4)
+        // в родители попадают именно последние головы журнала.
+        return Task.FromResult<IReadOnlyList<string>>(ids
+            .Where(x => !parents.Contains(x.Id))
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.Id, StringComparer.Ordinal)
+            .Select(x => x.Id)
+            .ToArray());
     }
 
     public Task<IReadOnlyList<string>> LoadSubscribedChannelsAsync(CancellationToken cancellationToken = default)
@@ -812,6 +1002,13 @@ public sealed class LiteDbLocalStore : ILocalStore, IPeerDirectory, ICallHistory
 
         /// <summary>Архивная запись исключённого автора (AU-05).</summary>
         public bool Archived { get; set; }
+
+        /// <summary>
+        /// Новость, к которой относится комментарий (CM-01). Хранится отдельным
+        /// полем, чтобы счётчик комментариев считался по индексу, а не перебором
+        /// всех событий канала (FE-02, FE-06).
+        /// </summary>
+        public string PostId { get; set; } = string.Empty;
     }
 
     private sealed class SubscriptionDoc

@@ -17,8 +17,15 @@
         </StackPanel>
 
         <Panel Grid.Row="1">
-            <ScrollViewer>
+            <ScrollViewer x:Name="FeedScroll" ScrollChanged="OnFeedScrolled">
                 <ItemsControl ItemsSource="{Binding Items}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <!-- Виртуализация: карточки создаются только для видимых
+                                 постов, иначе тысяча постов тормозит прокрутку (§10.1). -->
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Border Classes="card">

@@ -311,19 +311,49 @@ internal static class MediaBenchHost
     }
 }
 
-/// <summary>Параметры стенда замеров (§10.1).</summary>
-internal sealed record BenchOptions(string Artifacts, int Seconds, long BudgetMs, int SeedingBytes)
+/// <summary>Вид стенда замеров: бюджеты медиа или показатели интерфейса.</summary>
+internal enum BenchKind
 {
+    /// <summary>Конвертация, публикация фото, плеер и раздача (§10.1, AC-22).</summary>
+    Media,
+
+    /// <summary>Лента, сохранение, орфография, перемотка и память (§10.1, AC-15).</summary>
+    Ui,
+}
+
+/// <summary>Параметры стенда замеров (§10.1).</summary>
+internal sealed record BenchOptions(
+    BenchKind Kind,
+    string Artifacts,
+    int Seconds,
+    long BudgetMs,
+    int SeedingBytes,
+    int Posts)
+{
+    /// <summary>Постов в ленте для замера: §10.1 требует список из 1000 постов.</summary>
+    public const int DefaultPosts = 1000;
+
     public static BenchOptions? TryParse(string[] args)
     {
+        BenchKind? kind = null;
         string? artifacts = null;
         var seconds = 180;
         var budget = VideoBudget.DesktopBudgetMs;
         var seeding = 20 * 1024 * 1024;
+        var posts = DefaultPosts;
 
         foreach (var arg in args)
         {
-            if (arg.StartsWith("--bench-artifacts=", StringComparison.OrdinalIgnoreCase))
+            if (arg.StartsWith("--bench=", StringComparison.OrdinalIgnoreCase))
+            {
+                kind = arg["--bench=".Length..].Trim().ToLowerInvariant() switch
+                {
+                    "media" => BenchKind.Media,
+                    "ui" => BenchKind.Ui,
+                    _ => (BenchKind?)null,
+                };
+            }
+            else if (arg.StartsWith("--bench-artifacts=", StringComparison.OrdinalIgnoreCase))
             {
                 artifacts = arg["--bench-artifacts=".Length..];
             }
@@ -342,18 +372,25 @@ internal sealed record BenchOptions(string Artifacts, int Seconds, long BudgetMs
             {
                 seeding = size;
             }
+            else if (arg.StartsWith("--bench-posts=", StringComparison.OrdinalIgnoreCase)
+                     && int.TryParse(arg["--bench-posts=".Length..], out var count) && count > 0)
+            {
+                posts = count;
+            }
         }
 
-        if (!args.Any(a => a.StartsWith("--bench=", StringComparison.OrdinalIgnoreCase)))
+        if (kind is null)
         {
             return null;
         }
 
         return new BenchOptions(
+            kind.Value,
             artifacts ?? Path.Combine(Environment.CurrentDirectory, "bench"),
             seconds,
             budget,
-            seeding);
+            seeding,
+            posts);
     }
 }
 

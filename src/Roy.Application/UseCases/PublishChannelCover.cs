@@ -84,7 +84,9 @@ public sealed class PublishChannelCover
             Author = identity.Fingerprint,
             Epoch = manifest.Epoch,
             Lamport = await _store.NextLamportAsync(identity.ChannelId, cancellationToken).ConfigureAwait(false),
-            Parents = await _store.LoadChannelHeadsAsync(identity.ChannelId, cancellationToken).ConfigureAwait(false),
+            // Число голов ограничено лимитом parents[] (§4.4).
+            Parents = ChannelParents.Limit(
+                await _store.LoadChannelHeadsAsync(identity.ChannelId, cancellationToken).ConfigureAwait(false)),
             CreatedAt = _clock.UtcNow,
             Body = new JsonObject
             {

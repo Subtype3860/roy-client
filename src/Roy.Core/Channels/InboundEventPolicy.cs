@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Roy.Core.Limits;
 using Roy.Core.Protocol;
 
@@ -76,6 +77,13 @@ public static class InboundEventPolicy
 
         var payloadBytes = CanonicalJson.Serialize(evt.Payload["body"] ?? evt.Payload);
         if (payloadBytes.Length > ProtocolLimits.MaxEventPayloadBytes)
+        {
+            return InboundDecision.RejectedLimits;
+        }
+
+        // Число родителей ограничено протоколом: больше 64 ссылок — отказ (§4.4).
+        if (evt.Payload["parents"] is JsonArray parents
+            && parents.Count > ProtocolLimits.MaxParents)
         {
             return InboundDecision.RejectedLimits;
         }

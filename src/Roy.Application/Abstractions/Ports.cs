@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Roy.Application.Feed;
 using Roy.Core.Channels;
 using Roy.Core.Identity;
 using Roy.Core.Media;
@@ -73,6 +74,22 @@ public interface ILocalStore
     Task<byte[]?> LoadSegmentAsync(string hash, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<StoredEvent>> LoadEventsAsync(string channelId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Страница новостей канала из локальной базы: посты по времени убывания.
+    /// Лента грузит список постранично, иначе тысяча постов забивает память и
+    /// тормозит прокрутку (FE-06). Курсор задаёт границу: берутся посты,
+    /// которые идут после указанного, поэтому стоимость страницы не зависит
+    /// от глубины ленты.
+    /// </summary>
+    Task<IReadOnlyList<StoredEvent>> LoadPostEventsPageAsync(
+        string channelId,
+        FeedPosition? before,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Сколько комментариев у новости (CM-01, FE-02).</summary>
+    Task<int> CountCommentsAsync(string channelId, string postId, CancellationToken cancellationToken = default);
 
     /// <summary>Идентификаторы каналов, на которые устройство подписано.</summary>
     Task<IReadOnlyList<string>> LoadSubscribedChannelsAsync(CancellationToken cancellationToken = default);
