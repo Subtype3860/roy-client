@@ -18,6 +18,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly ICallService _calls;
     private readonly DirectMessaging _direct;
     private readonly ITrayIcon? _tray;
+    private readonly BackgroundStatusReporter? _backgroundStatus;
     private readonly Func<byte[]>? _demoCoverImage;
     private readonly Func<byte[]>? _demoVideo;
 
@@ -68,11 +69,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         IChannelListSource channelList,
         DirectMessaging direct,
         ITrayIcon? tray = null,
+        BackgroundStatusReporter? backgroundStatus = null,
         MediaExchange? media = null,
         Func<byte[]>? demoCoverImage = null,
         Func<byte[]>? demoVideo = null)
     {
         _tray = tray;
+        _backgroundStatus = backgroundStatus;
         _media = media;
         _demoCoverImage = demoCoverImage;
         _demoVideo = demoVideo;
@@ -111,7 +114,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private void OnTrayOpenRequested() => Dispatcher.UIThread.Post(() => OpenWindowRequested?.Invoke());
 
     /// <summary>Выход из трея: событие приходит из потока трея.</summary>
-    private void OnTrayExitRequested() => Dispatcher.UIThread.Post(() => ExitRequested?.Invoke());
+    private void OnTrayExitRequested() => Dispatcher.UIThread.Post(() =>
+    {
+        // Проверка состояния фоновой работы больше не нужна: приложение завершается.
+        _backgroundStatus?.Dispose();
+        ExitRequested?.Invoke();
+    });
 
     public FeedViewModel Feed { get; }
 

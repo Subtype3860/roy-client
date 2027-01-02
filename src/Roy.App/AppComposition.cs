@@ -177,6 +177,16 @@ public static class AppComposition
         // Фоновый режим — общий источник истины для экранов «Фон» и «Звонок» (CA-06).
         var backgroundMode = new BackgroundMode(store, services.BackgroundRunner, services.AutoStart);
 
+        // Состояние фоновой работы в трее и уведомлениях (ST-02, ST-03): пользователь
+        // видит, что приложение раздаёт, что ждёт сеть или зарядку и что готово к звонкам.
+        var backgroundStatus = new BackgroundStatusReporter(
+            mediaPolicy,
+            backgroundMode,
+            services.Tray,
+            services.Notifier);
+
+        backgroundStatus.Start();
+
         var callView = new CallViewModel(
             calls,
             store,
@@ -253,6 +263,7 @@ public static class AppComposition
             new AppChannelListSource(store),
             directMessaging,
             services.Tray,
+            backgroundStatus,
             mediaExchange,
             demoCoverImage: () => DemoImageFactory.CreateSamplePng(1200, 400),
             demoVideo: () => DemoVideoFactory.CreateSampleWebm(640, 360, 60));
