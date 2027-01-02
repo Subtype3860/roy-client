@@ -94,6 +94,20 @@ public sealed class HunspellSpellChecker : ISpellChecker
             return [];
         }
 
+        var words = SpellTokenizer.Extract(text);
+
+        // Записи пользовательского словаря читаются до замка: хранилище — ввод-вывод.
+        IReadOnlyList<string> userWords = [];
+
+        if (_userWords is not null)
+        {
+            userWords = await _userWords.ListAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // Составные записи («из-за», «ТОО Ромашка») отменяют проверку всех слов,
+        // что в них попали: токенизатор такие слова разрезает (P1, §7.2, AC-12).
+        var suppressed = UserWordMatcher.Suppressed(text, words, userWords);
+
         var issues = new List<SpellIssue>();
 
         // Словарь Hunspell небезопасен для параллельной работы: проверка идёт
@@ -101,12 +115,13 @@ public sealed class HunspellSpellChecker : ISpellChecker
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            foreach (var word in SpellTokenizer.Extract(text))
+            for (var index = 0; index < words.Count; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var word = words[index];
 
                 // Слово из пользовательского словаря опечаткой не считается (P1, AC-12).
-                if (_userWords?.Contains(word.Word) == true)
+                if (suppressed.Contains(index) || _userWords?.Contains(word.Word) == true)
                 {
                     continue;
                 }

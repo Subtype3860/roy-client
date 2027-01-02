@@ -39,6 +39,20 @@ public static class SpellTokenizer
         return result;
     }
 
+    /// <summary>Есть ли в слове русская буква: без неё слово не русское.</summary>
+    public static bool HasRussianLetter(string word)
+    {
+        foreach (var ch in word)
+        {
+            if (ch is >= 'а' and <= 'я' or 'ё' or 'А' and <= 'Я' or 'Ё')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void AddWords(string token, int offset, List<SpellWord> result)
     {
         // Знаки препинания по краям слова не входят в проверку.
@@ -60,6 +74,13 @@ public static class SpellTokenizer
         }
 
         var core = token[begin..end];
+
+        // Слово без русских букв — это термин, имя или аббревиатура (WebP, P2P),
+        // а не русское слово: проверять его по русскому словарю нельзя (SP-01).
+        if (!HasRussianLetter(core))
+        {
+            return;
+        }
 
         // Почта, ссылки, пути и идентификаторы — это не слова: пропускаем целиком.
         foreach (var ch in core)
