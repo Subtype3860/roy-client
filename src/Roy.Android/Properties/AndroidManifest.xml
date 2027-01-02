@@ -12,9 +12,20 @@
   <!-- Уведомления о входящем звонке и о фоновой работе (§4.3, ST-02). -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-  <!-- Фоновая синхронизация: foreground service с типом dataSync (§4.3). -->
+  <!-- Фоновая работа: foreground service (§4.3). Особый тип specialUse нужен
+       для готовности к звонкам и фоновой раздачи (Q-09, MD-07). -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+  <!-- Служба готовности к звонкам: Android 14 требует объявить подтип особого
+       типа foreground service, иначе запуск службы будет отклонён (Q-09, MD-07). -->
+  <service android:name="Roy.Android.RoyBackgroundService"
+           android:exported="false"
+           android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Готовность принимать звонки и раздавать медиа по P2P" />
+  </service>
 
   <application android:label="Рой" android:icon="@drawable/icon"
                android:theme="@style/MyTheme.NoActionBar"

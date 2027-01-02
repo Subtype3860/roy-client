@@ -63,7 +63,7 @@ public sealed class AndroidBackgroundRunner : IBackgroundRunner
 /// Служба фоновой работы: держит процесс живым и показывает честное уведомление
 /// о том, что приложение работает в фоне (§4.3).
 /// </summary>
-[Service(Exported = false, ForegroundServiceType = ForegroundService.TypeDataSync)]
+[Service(Exported = false, ForegroundServiceType = ForegroundService.TypeSpecialUse)]
 public sealed class RoyBackgroundService : Service
 {
     private const string ChannelId = "roy-background";
@@ -75,13 +75,25 @@ public sealed class RoyBackgroundService : Service
     {
         var notification = BuildNotification();
 
-        if (Build.VERSION.SdkInt >= BuildVersionCodes.Q)
+        try
         {
-            StartForeground(NotificationId, notification, ForegroundService.TypeDataSync);
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.UpsideDownCake)
+            {
+                // Android 14 и новее: особый тип foreground service с подтипом,
+                // объявленным в манифесте (Q-09, MD-07).
+                StartForeground(NotificationId, notification, ForegroundService.TypeSpecialUse);
+            }
+            else
+            {
+                StartForeground(NotificationId, notification);
+            }
         }
-        else
+        catch (Exception)
         {
-            StartForeground(NotificationId, notification);
+            // Особый тип может быть отклонён системой: тогда служба останавливается,
+            // а приложение продолжает работать в окне (§4.3).
+            StopSelf();
+            return StartCommandResult.NotSticky;
         }
 
         return StartCommandResult.Sticky;
