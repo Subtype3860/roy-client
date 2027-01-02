@@ -275,6 +275,13 @@ public static class TorrentMetainfoBuilder
             {
                 throw new ArgumentException("Путь не должен содержать '.' или '..'.", nameof(path));
             }
+
+            // Имя файла не должно содержать разделителей пути и служебных символов:
+            // иначе файл раздачи оказался бы вне своего каталога (AC-13).
+            if (part.Contains('\\') || part.Contains(':') || part.Any(char.IsControl))
+            {
+                throw new ArgumentException("Имя файла содержит недопустимые символы.", nameof(path));
+            }
         }
 
         return parts;

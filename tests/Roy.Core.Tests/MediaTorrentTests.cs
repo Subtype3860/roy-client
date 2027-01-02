@@ -140,6 +140,15 @@ public sealed class MediaTorrentTests
         // Глубина пути больше 4 (§4.4).
         Assert.Throws<ArgumentException>(
             () => TorrentMetainfoBuilder.Build("deep", [("a/b/c/d/e.webp", Array.Empty<byte>())], PieceLength));
+
+        // Имя файла не должно выводить файл за пределы каталога раздачи (AC-13):
+        // разделитель пути и служебные символы отвергаются на всех ОС одинаково.
+        Assert.Throws<ArgumentException>(
+            () => TorrentMetainfoBuilder.Build("win", [("..\\..\\evil.webp", Array.Empty<byte>())], PieceLength));
+        Assert.Throws<ArgumentException>(
+            () => TorrentMetainfoBuilder.Build("drive", [("c:evil.webp", Array.Empty<byte>())], PieceLength));
+        Assert.Throws<ArgumentException>(
+            () => TorrentMetainfoBuilder.Build("dot", [("./evil.webp", Array.Empty<byte>())], PieceLength));
     }
 
     [Fact]
