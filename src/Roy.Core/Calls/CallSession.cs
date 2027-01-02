@@ -39,7 +39,7 @@ public sealed class CallSession
     {
         [CallState.Idle] = [CallState.OutgoingRinging, CallState.IncomingRinging],
         [CallState.OutgoingRinging] = [CallState.Connecting, CallState.Busy, CallState.Rejected, CallState.Ended, CallState.Failed],
-        [CallState.IncomingRinging] = [CallState.Connecting, CallState.Rejected, CallState.Busy, CallState.Missed, CallState.Failed],
+        [CallState.IncomingRinging] = [CallState.Connecting, CallState.Rejected, CallState.Busy, CallState.Missed, CallState.Failed, CallState.Ended],
         [CallState.Connecting] = [CallState.Active, CallState.Failed, CallState.Ended],
         [CallState.Active] = [CallState.Ended, CallState.Failed],
         [CallState.Ended] = [],
@@ -142,10 +142,15 @@ public sealed class CallSession
         return true;
     }
 
-    /// <summary>Завершение звонка собеседником: входящий сигнал call.hangup (§5.10).</summary>
+    /// <summary>
+    /// Завершение звонка собеседником: входящий сигнал call.hangup (§5.10).
+    /// Если вызов не был принят, звонок считается пропущенным (CA-06).
+    /// </summary>
     public bool RemoteHangup()
     {
-        if (!TryTransition(CallState.Ended))
+        var next = State == CallState.IncomingRinging ? CallState.Missed : CallState.Ended;
+
+        if (!TryTransition(next))
         {
             return false;
         }
@@ -178,7 +183,11 @@ public sealed class CallSession
         return true;
     }
 
-    /// <summary>Подтверждение завершения звонка: входящий сигнал call.ended (§5.10).</summary>
+    /// <summary>
+    /// Подтверждение завершения звонка: входящий сигнал call.ended (§5.10).
+    /// Если вызов не был принят, звонок считается пропущенным (CA-06): вызывающий
+    /// завершил разговор, которого не было.
+    /// </summary>
     public bool ConfirmEnded()
     {
         if (State == CallState.Ended)
@@ -186,6 +195,8 @@ public sealed class CallSession
             return true;
         }
 
-        return TryTransition(CallState.Ended);
+        var next = State == CallState.IncomingRinging ? CallState.Missed : CallState.Ended;
+
+        return TryTransition(next);
     }
 }

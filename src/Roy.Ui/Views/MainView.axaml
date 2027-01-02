@@ -50,6 +50,8 @@
                             HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="Звонок" Command="{Binding OpenCallCommand}" HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left" MinHeight="48" />
+                    <Button Content="Приватность" Command="{Binding OpenPrivacyCommand}" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="{StaticResource NewPost}" Command="{Binding NewPostCommand}"
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="48"
                             Margin="0,12,0,0" />
@@ -91,6 +93,7 @@
                 <Button Content="Медиа" Command="{Binding OpenMediaPipelineCommand}" MinHeight="48" />
                 <Button Content="Хранилище" Command="{Binding OpenStorageCommand}" MinHeight="48" />
                 <Button Content="Фон" Command="{Binding OpenBackgroundCommand}" MinHeight="48" />
+                <Button Content="Приватность" Command="{Binding OpenPrivacyCommand}" MinHeight="48" />
             </WrapPanel>
         </Border>
 

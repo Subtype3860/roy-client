@@ -61,6 +61,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         BlockedViewModel blocked,
         ChatViewModel chat,
         WebmPlayerViewModel demoPlayer,
+        PrivacyViewModel privacy,
         ICallService calls,
         SyncChannelEvents sync,
         NetworkBootstrap network,
@@ -96,6 +97,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Blocked = blocked;
         Chat = chat;
         DemoPlayer = demoPlayer;
+        Privacy = privacy;
         CurrentView = feed;
 
         if (_tray is not null)
@@ -146,6 +148,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>Демонстрационный ролик встроенного плеера (--screen=player).</summary>
     public WebmPlayerViewModel DemoPlayer { get; }
+
+    /// <summary>Сведения о приватности: внешние сервисы и локальные данные (ST-01, §10.4).</summary>
+    public PrivacyViewModel Privacy { get; }
 
     /// <summary>Подпись кнопки синхронизации: в компактной раскладке — коротко (§9.6).</summary>
     public string SyncButtonLabel => ShowNavigation ? "Синхронизация" : "⟳";
@@ -540,7 +545,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>Экран «Хранилище»: лимит кэша, занятое место и переключатели передач (ST-01, MD-04).</summary>
+        /// <summary>Экран «Приватность»: что приложение не делает и что видно сети (ST-01, §10.4).</summary>
     [RelayCommand]
+    private void OpenPrivacy()
+    {
+        Privacy.Refresh();
+        CurrentView = Privacy;
+        StatusText = "Приватность: внешние сервисы, видимые сети данные и локальные данные.";
+    }
+
+[RelayCommand]
     private async Task OpenStorageAsync()
     {
         await Storage.RefreshAsync().ConfigureAwait(true);

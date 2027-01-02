@@ -187,6 +187,9 @@ public static class AppComposition
             callSettings,
             backgroundMode);
 
+        // Сведения о приватности (ST-01, §10.4): каталог данных и действующие внешние сервисы.
+        var privacyView = new PrivacyViewModel(paths.RootDirectory, callSettings);
+
         // Встроенный WebM-плеер ленты (§5.8, PL-01): свой декодер VP9 и Opus,
         // звук выводится на устройство, внешний плеер не открывается.
         var playerSource = new AppWebmPlayerSource(
@@ -243,6 +246,7 @@ public static class AppComposition
             blockedView,
             chatView,
             demoPlayer,
+            privacyView,
             calls,
             sync,
             network,

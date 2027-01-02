@@ -34,6 +34,7 @@ public sealed class AccessibilityTests
         ("Команда", typeof(TeamView)),
         ("Фон", typeof(BackgroundView)),
         ("Блокировки", typeof(BlockedView)),
+        ("Приватность", typeof(PrivacyView)),
         ("Медиаредактор", typeof(MediaEditorPanel)),
         ("Конвейер медиа", typeof(MediaPipelineView)),
         ("Плеер", typeof(WebmPlayerView)),

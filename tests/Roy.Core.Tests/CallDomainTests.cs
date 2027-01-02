@@ -342,4 +342,29 @@ public sealed class CallDomainTests
         Assert.Equal(CallTermination.Remote, callerBusy.Termination);
         Assert.True(callerBusy.IsTerminal);
     }
+
+    [Fact]
+    public void Неответный_вызов_завершённый_собеседником_считается_пропущенным()
+    {
+        // Вызов не принят, вызывающий завершил его: это пропущенный звонок (CA-06).
+        var incoming = new CallSession("call-missed", outgoing: false);
+        Assert.True(incoming.Ring());
+        Assert.True(incoming.RemoteHangup());
+        Assert.Equal(CallState.Missed, incoming.State);
+        Assert.Equal(CallTermination.Remote, incoming.Termination);
+
+        // То же по подтверждению завершения: звонок закончился, разговора не было.
+        var confirmed = new CallSession("call-missed-2", outgoing: false);
+        Assert.True(confirmed.Ring());
+        Assert.True(confirmed.ConfirmEnded());
+        Assert.Equal(CallState.Missed, confirmed.State);
+
+        // Принятый звонок завершается как обычно.
+        var accepted = new CallSession("call-answered", outgoing: false);
+        Assert.True(accepted.Ring());
+        Assert.True(accepted.Accept());
+        Assert.True(accepted.Connect());
+        Assert.True(accepted.RemoteHangup());
+        Assert.Equal(CallState.Ended, accepted.State);
+    }
 }

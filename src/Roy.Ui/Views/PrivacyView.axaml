@@ -1,0 +1,56 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="using:Avalonia.Automation"
+             x:Class="Roy.Ui.Views.PrivacyView">
+
+    <Grid RowDefinitions="Auto,*" MaxWidth="860" HorizontalAlignment="Stretch">
+
+        <TextBlock Grid.Row="0" Text="Приватность" Classes="h1" Margin="0,0,0,14" />
+
+        <ScrollViewer Grid.Row="1">
+            <StackPanel Spacing="12">
+
+                <Border Classes="card">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Чего приложение не делает" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding NotDoingText}" FontSize="13" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Что видно сети" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding NetworkSeesText}" FontSize="13" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Внешние сервисы" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding ExternalServicesText}" FontSize="13" TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{Binding ExternalServices}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" FontSize="13" TextWrapping="Wrap" Margin="0,2" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Где лежат данные" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding DataRootText}" FontSize="13" TextWrapping="Wrap" />
+                        <TextBlock Text="База, ключи личности и кэш медиа лежат только на этом устройстве."
+                                   Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding PolicyText}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+
+            </StackPanel>
+        </ScrollViewer>
+
+    </Grid>
+</UserControl>

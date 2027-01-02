@@ -260,6 +260,67 @@ public sealed class P2PCallServiceTests : IDisposable
         Assert.Equal(CallState.Active, last.State);
     }
 
+    /// <summary>
+    /// Неответный входящий вызов: вызывающий завершил звонок, не дождавшись ответа.
+    /// В журнале принимающей стороны появляется запись «пропущен» (CA-06).
+    /// </summary>
+    [Fact]
+    public async Task Неответный_входящий_вызов_записывается_пропущенным()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var transportA = new LibP2pSyncTransport(listenHost: "127.0.0.1");
+        var transportB = new LibP2pSyncTransport(listenHost: "127.0.0.1");
+        _transports.AddRange([transportA, transportB]);
+
+        foreach (var transport in _transports)
+        {
+            await transport.StartAsync(ct);
+        }
+
+        transportA.AddPeer(transportB.ListenAddress);
+        transportB.AddPeer(transportA.ListenAddress);
+
+        var historyB = new InMemoryHistory();
+        var serviceA = CreateService(transportA, new RecordingPlayback(), new InMemoryHistory());
+        var serviceB = CreateService(transportB, new RecordingPlayback(), historyB);
+
+        await serviceA.StartAsync(ct);
+        await serviceB.StartAsync(ct);
+
+        var incoming = new TaskCompletionSource<CallIncomingRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        serviceB.IncomingCall += request => incoming.TrySetResult(request);
+
+        await serviceA.StartCallAsync(
+            new CallPeerInfo(transportB.PeerId, "Второй", string.Empty, transportB.ListenAddress, DateTimeOffset.UtcNow),
+            video: false,
+            ct);
+
+        var call = await incoming.Task.WaitAsync(TimeSpan.FromSeconds(90), ct);
+
+        // Вызывающий завершает звонок, не дождавшись ответа.
+        await serviceA.EndCallAsync(call.CallId, ct);
+
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        CallHistoryEntry? entry = null;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            var entries = await historyB.ListAsync(ct);
+            if (entries.Count > 0)
+            {
+                entry = entries[0];
+                break;
+            }
+
+            await Task.Delay(200, ct);
+        }
+
+        Assert.NotNull(entry);
+        Assert.Equal(nameof(CallState.Missed), entry!.Status);
+        Assert.False(entry.Outgoing);
+    }
+
     private P2PCallService CreateService(
         LibP2pSyncTransport transport,
         RecordingPlayback playback,
