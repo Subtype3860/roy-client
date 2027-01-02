@@ -13,4 +13,10 @@
     <ProjectReference Include="..\Roy.Infrastructure\Roy.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Корпус фазера едет вместе с библиотекой: медиа-образцы одинаковы
+         на всех платформах, а протокольные собираются кодом. -->
+    <None Update="corpus\**\*.b64" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

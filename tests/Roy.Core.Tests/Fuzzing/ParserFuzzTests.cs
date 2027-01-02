@@ -1,3 +1,4 @@
+using Roy.Core.Media;
 using Roy.Fuzzing;
 
 namespace Roy.Core.Tests.Fuzzing;
@@ -58,6 +59,15 @@ public sealed class ParserFuzzTests
         foreach (var seed in FuzzCorpus.Seeds())
         {
             var path = Path.Combine(folder, seed.Name + ".b64");
+            Assert.True(File.Exists(path), "Файл корпуса отсутствует: " + path);
+
+            if (!seed.Strict)
+            {
+                // Медиа-эталон заморожен в репозитории: сверяем не байты, а годность.
+                AssertMediaSample(seed);
+                continue;
+            }
+
             var expected = Convert.ToBase64String(seed.Data);
 
             if (rewrite)
@@ -66,10 +76,29 @@ public sealed class ParserFuzzTests
                 await File.WriteAllTextAsync(path, expected, ct);
             }
 
-            Assert.True(File.Exists(path), "Файл корпуса отсутствует: " + path);
             var actual = (await File.ReadAllTextAsync(path, ct)).Trim();
             Assert.True(expected == actual, "Файл корпуса разошёлся с кодом: " + seed.Name);
         }
+    }
+
+    /// <summary>
+    /// Медиа-образец корпуса годен к разбору: фото проходит валидатор профиля,
+    /// ролик разбирается и содержит кадры.
+    /// </summary>
+    private static void AssertMediaSample(FuzzSeed seed)
+    {
+        if (seed.Parser == FuzzCorpus.ParserWebp)
+        {
+            Assert.True(
+                MediaValidator.ValidatePhoto(seed.Data).Accepted,
+                "Фото корпуса не проходит валидатор: " + seed.Name);
+            return;
+        }
+
+        var demuxer = new WebmDemuxer();
+        Assert.True(demuxer.TryStart(seed.Data), "Ролик корпуса не разбирается: " + seed.Name);
+        demuxer.Append(seed.Data);
+        Assert.True(demuxer.Build().Frames.Count > 0, "В ролике корпуса нет кадров: " + seed.Name);
     }
 
     /// <summary>Прогон фазера по одной цели.</summary>

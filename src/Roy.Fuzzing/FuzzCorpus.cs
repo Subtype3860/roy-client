@@ -12,8 +12,11 @@ namespace Roy.Fuzzing;
 
 /// <summary>
 /// Образец корпуса фаззинга: байты входа и имя парсера, которому они подаются.
+/// Strict — образец сверяется с файлом корпуса байт в байт; для медиа-образцов
+/// это невозможно: кодер фото и видео даёт разные байты на разных платформах,
+/// поэтому эталон заморожен в репозитории.
 /// </summary>
-public sealed record FuzzSeed(string Name, string Parser, byte[] Data);
+public sealed record FuzzSeed(string Name, string Parser, byte[] Data, bool Strict = true);
 
 /// <summary>
 /// Корпус фаззинга (AC-13, §13): валидные образцы, которые мутирует фазер.
@@ -52,11 +55,21 @@ public static class FuzzCorpus
         var seeds = new List<FuzzSeed>();
 
         // Ролик в WebM: разбор контейнера и проверка профиля публикации.
-        seeds.Add(new FuzzSeed("webm-video", ParserWebm, DemoVideoFactory.CreateSampleWebm(160, 90, 4)));
+        // Эталон лежит в репозитории: кодер видео даёт разные байты на разных
+        // платформах, а корпус фазера должен быть одинаковым везде.
+        seeds.Add(new FuzzSeed(
+            "webm-video",
+            ParserWebm,
+            TryReadStored("webm-video") ?? DemoVideoFactory.CreateSampleWebm(160, 90, 4),
+            Strict: false));
 
         // Фото в WebP: разбор RIFF и проверка профиля фото.
         var photo = new SkiaMediaPipeline().ConvertPhoto(DemoImageFactory.CreateSamplePng(64, 48));
-        seeds.Add(new FuzzSeed("webp-photo", ParserWebp, photo?.Photo ?? throw new InvalidOperationException("фото не сконвертировано")));
+        seeds.Add(new FuzzSeed(
+            "webp-photo",
+            ParserWebp,
+            TryReadStored("webp-photo") ?? photo?.Photo ?? throw new InvalidOperationException("фото не сконвертировано"),
+            Strict: false));
 
         // Сегмент журнала в каноническом CBOR.
         var segment = new JournalSegment(
@@ -174,6 +187,28 @@ public static class FuzzCorpus
             Encoding.UTF8.GetBytes("stun:stun.example.org:3478\nturn:turn.example.org:3478\nturn:user@example.org:3478\n")));
 
         return seeds;
+    }
+
+    /// <summary>
+    /// Читает эталонный образец из корпуса рядом с программой; null — файла нет.
+    /// </summary>
+    private static byte[]? TryReadStored(string name)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, DirectoryName, name + ".b64");
+
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Convert.FromBase64String(File.ReadAllText(path).Trim());
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Фиксированные байты ключа: корпус должен быть одинаковым от запуска к запуску.</summary>

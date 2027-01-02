@@ -10,8 +10,10 @@ on:
     - cron: '23 3 * * *'
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  build-and-test:
+    # Сборка и полный прогон тестов на Windows: платформа, где проверки подтверждены.
+    runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +35,7 @@ jobs:
     # Долгий прогон фазера протокола (AC-13): стенд мутирует корпус и ищет
     # падения, зависания и рост памяти в разборе CBOR, WebM, WebP, JSON и ссылок.
     # Обычный прогон — 5 минут на цель, ночной — 15 минут на цель.
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +66,31 @@ jobs:
           path: docs/artifacts/fuzz
           if-no-files-found: ignore
 
+  linux:
+    # Linux: сборка проверяется всегда, а тесты идут без блокировки — на этой
+    # платформе подтверждена только сборка (docs/ACCEPTANCE.md).
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Установить .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Восстановить зависимости
+        run: dotnet restore Roy.slnx
+
+      - name: Сборка
+        run: dotnet build Roy.slnx -c Release --no-restore
+
+      - name: Тесты (не блокируют сборку)
+        continue-on-error: true
+        run: dotnet run --project tests/Roy.Core.Tests -c Release --no-build
+
   desktop:
+    # Смоук: настольная голова собирается и запускается.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
