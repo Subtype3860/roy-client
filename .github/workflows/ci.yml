@@ -39,9 +39,9 @@ jobs:
           $attempt = 0
           $code = 0
           $failedAttempts = @()
-          # Попыток пять: флак живёт в параллельном прогоне, и одна попытка
+          # Попыток три: флак живёт в параллельном прогоне, и одна попытка
           # может разойтись с другой. Лог каждой попытки пишется в свой файл.
-          for ($i = 1; $i -le 5; $i++) {
+          for ($i = 1; $i -le 3; $i++) {
             $attempt = $i
             $attemptLog = Join-Path $env:RUNNER_TEMP ("tests-attempt-{0}.log" -f $i)
             Write-Output ("=== Попытка $attempt ===")

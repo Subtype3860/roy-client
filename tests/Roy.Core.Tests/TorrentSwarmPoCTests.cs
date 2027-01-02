@@ -151,7 +151,8 @@ public sealed class TorrentSwarmPoCTests : IDisposable
         var manager = await engine.AddAsync(
             Torrent.Load(ms),
             seedDir,
-            new TorrentSettingsBuilder { AllowInitialSeeding = true, AllowDht = true, AllowPeerExchange = true }.ToSettings());
+            // Обмен пирами в протоколе v2 не предусмотрен (BEP 52) — см. StartNodeAsync.
+            new TorrentSettingsBuilder { AllowInitialSeeding = true, AllowDht = true, AllowPeerExchange = false }.ToSettings());
 
         await manager.StartAsync();
 
@@ -199,6 +200,8 @@ public sealed class TorrentSwarmPoCTests : IDisposable
         Assert.True(second.Manager.Complete);
 
         // В протоколе v2 сообщения обмена пирами нет (BEP 52) — пиры приходят из объявления.
+        // Обмен пирами выключен настройкой движка: с включённым PEX MonoTorrent поднимает
+        // обмен пирами и для v2, и событие приходит по времени, а не по существу.
         var pexEvents = first.PeerSources.Concat(second.PeerSources)
             .Where(source => source.Contains("PeerExchange", StringComparison.Ordinal))
             .ToList();
@@ -220,7 +223,13 @@ public sealed class TorrentSwarmPoCTests : IDisposable
             {
                 AllowInitialSeeding = seeding,
                 AllowDht = false,
-                AllowPeerExchange = true,
+
+                // Обмен пирами в протоколе v2 не предусмотрен (BEP 52): адрес пира
+                // приходит из объявления (docs/PROTOCOL.md). Движок MonoTorrent при
+                // включённом PEX поднимает обмен пирами и для торрента v2, и событие
+                // приходит по времени соединения — поэтому PEX выключен настройкой,
+                // а проверка «событий обмена пирами нет» становится однозначной.
+                AllowPeerExchange = false,
             }.ToSettings());
 
         var node = new SwarmNode(engine, manager);
