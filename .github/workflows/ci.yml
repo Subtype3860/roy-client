@@ -14,6 +14,9 @@ jobs:
     # Сборка и полный прогон тестов на Windows: платформа, где проверки подтверждены.
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v4
 
@@ -32,11 +35,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           $log = Join-Path $env:RUNNER_TEMP 'tests.log'
+          $state = Join-Path $env:RUNNER_TEMP 'tests-state.txt'
           $failed = $false
           $attempt = 0
           $code = 0
           # Попыток пять: флак живёт в параллельном прогоне, и одна попытка
-          # может разойтись с другой. Каждая упавшая попытка попадает в summary.
+          # может разойтись с другой. Каждая упавшая попытка попадает в отчёт.
           for ($i = 1; $i -le 5; $i++) {
             $attempt = $i
             Write-Output ("=== Попытка $attempt ===")
@@ -46,16 +50,44 @@ jobs:
               break
             }
             $failed = $true
-            "### Попытка $attempt провалена (код $code)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            '~~~text' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            Get-Content -Path $log -Tail 250 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            '~~~' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           }
-          # Итог всегда в summary: лог джоба по API не отдаётся, а summary читается.
-          "### Тесты: попыток — $attempt, код последней — $code" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          ("попыток=$attempt;код=$code") | Out-File -FilePath $state -Encoding utf8
           if ($failed) {
             exit 1
           }
+
+      - name: Отчёт о тестах
+        # Лог джоба GitHub по API не отдаётся (нужны права администратора),
+        # поэтому отчёт кладётся в отдельную проверку: она читается через API.
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $log = Join-Path $env:RUNNER_TEMP 'tests.log'
+          $state = Join-Path $env:RUNNER_TEMP 'tests-state.txt'
+          $attempt = '?'
+          $code = '?'
+          if (Test-Path $state) {
+            $text = Get-Content -Path $state -Raw
+            if ($text -match 'попыток=(\d+)') { $attempt = $Matches[1] }
+            if ($text -match 'код=(\d+)') { $code = $Matches[1] }
+          }
+          $tail = ''
+          if (Test-Path $log) {
+            $tail = (Get-Content -Path $log -Tail 220) -join "`n"
+          }
+          $summary = "### Тесты: попыток - $attempt, код - $code`n`n~~~text`n$tail`n~~~"
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $payload = @{
+            name = 'Отчёт тестов'
+            head_sha = '${{ github.sha }}'
+            status = 'completed'
+            conclusion = 'neutral'
+            output = @{ title = "Отчёт прогона тестов (код $code)"; summary = $summary }
+          } | ConvertTo-Json -Depth 5
+          $payload | gh api --method POST "repos/${{ github.repository }}/check-runs" --input -
 
   fuzz:
     # Долгий прогон фазера протокола (AC-13): стенд мутирует корпус и ищет
@@ -63,6 +95,9 @@ jobs:
     # Обычный прогон — 5 минут на цель, ночной — 15 минут на цель.
     runs-on: windows-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v4
 
@@ -83,14 +118,32 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP 'fuzz.log'
           dotnet run --project src/Roy.Fuzz -c Release --no-build -- --fuzz --seconds=${{ github.event_name == 'schedule' && 900 || 300 }} --artifacts=docs/artifacts/fuzz 2>&1 | Tee-Object -FilePath $log
           $code = $LASTEXITCODE
-          # Отчёт фазера всегда в summary: лог джоба по API не отдаётся, а summary читается.
-          '### Фазер протокола: отчёт' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          '~~~text' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          Get-Content -Path $log -Tail 80 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          '~~~' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           if ($code -ne 0) {
             exit $code
           }
+
+      - name: Отчёт о фазере
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $log = Join-Path $env:RUNNER_TEMP 'fuzz.log'
+          $tail = ''
+          if (Test-Path $log) {
+            $tail = (Get-Content -Path $log -Tail 120) -join "`n"
+          }
+          $summary = "### Фазер протокола: отчёт`n`n~~~text`n$tail`n~~~"
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $payload = @{
+            name = 'Отчёт фазера'
+            head_sha = '${{ github.sha }}'
+            status = 'completed'
+            conclusion = 'neutral'
+            output = @{ title = 'Отчёт фазера протокола'; summary = $summary }
+          } | ConvertTo-Json -Depth 5
+          $payload | gh api --method POST "repos/${{ github.repository }}/check-runs" --input -
 
       - name: Находки фазера
         if: always()
@@ -121,6 +174,7 @@ jobs:
 
       - name: Тесты (не блокируют сборку)
         continue-on-error: true
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
           $log = Join-Path $env:RUNNER_TEMP 'tests.log'
@@ -128,7 +182,7 @@ jobs:
           $code = $LASTEXITCODE
           if ($code -ne 0) {
             '### Шаг «Тесты» провален' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            '~~~text' | Out-File -Path $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '~~~text' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             Get-Content -Path $log -Tail 250 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             '~~~' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             exit $code
