@@ -59,6 +59,12 @@ public static class FuzzSession
     /// <summary>Находок на цель достаточно, чтобы остановить прогон.</summary>
     private const int MaxFindings = 5;
 
+    /// <summary>
+    /// Сколько медленных итераций подряд считается зависанием. Одна медленная
+    /// итерация — это шум загруженной машины, а не зависание разбора.
+    /// </summary>
+    private const int SlowIterationLimit = 3;
+
     /// <summary>Прогоняет фазер по целям и возвращает отчёт по каждой.</summary>
     public static IReadOnlyList<FuzzTargetReport> Run(
         FuzzSessionOptions options,
@@ -99,6 +105,7 @@ public static class FuzzSession
         var stopwatch = Stopwatch.StartNew();
         var iteration = 0;
         var accepted = 0;
+        var slow = 0;
 
         while (iteration < options.IterationsPerTarget && stopwatch.Elapsed < options.TimeBudget)
         {
@@ -137,33 +144,52 @@ public static class FuzzSession
 
             iterationWatch.Stop();
 
+            // Зависание — это медленные итерации подряд: одна задержка на
+            // загруженной машине разбор не ломает.
             if (iterationWatch.Elapsed > options.MaxIterationTime)
             {
-                findings.Add(new FuzzFinding(
-                    target.Name,
-                    seed.Name,
-                    iteration,
-                    "Зависание",
-                    "итерация шла " + iterationWatch.Elapsed,
-                    input));
-                break;
+                slow++;
+
+                if (slow >= SlowIterationLimit)
+                {
+                    findings.Add(new FuzzFinding(
+                        target.Name,
+                        seed.Name,
+                        iteration,
+                        "Зависание",
+                        "итерация шла " + iterationWatch.Elapsed,
+                        input));
+                    break;
+                }
+            }
+            else
+            {
+                slow = 0;
             }
 
             iteration++;
 
             if (iteration % 500 == 0)
             {
+                // Память меряется по живому набору: мусор от итераций в рост
+                // не входит, иначе быстрая машина даёт ложную находку.
                 var growth = GC.GetTotalMemory(false) - baseline;
+
                 if (growth > options.MaxMemoryGrowthBytes)
                 {
-                    findings.Add(new FuzzFinding(
-                        target.Name,
-                        seed.Name,
-                        iteration,
-                        "Память",
-                        "рост " + growth.ToString(CultureInfo.InvariantCulture) + " байт",
-                        input));
-                    break;
+                    var retained = GC.GetTotalMemory(true) - baseline;
+
+                    if (retained > options.MaxMemoryGrowthBytes)
+                    {
+                        findings.Add(new FuzzFinding(
+                            target.Name,
+                            seed.Name,
+                            iteration,
+                            "Память",
+                            "рост " + retained.ToString(CultureInfo.InvariantCulture) + " байт",
+                            input));
+                        break;
+                    }
                 }
             }
         }

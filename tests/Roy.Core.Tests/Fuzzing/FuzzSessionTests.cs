@@ -61,6 +61,59 @@ public sealed class FuzzSessionTests
     }
 
     [Fact]
+    public void Одиночная_медленная_итерация_не_считается_зависанием()
+    {
+        var count = 0;
+        var target = new FuzzTarget(FuzzCorpus.ParserCbor, _ =>
+        {
+            count++;
+
+            if (count == 1)
+            {
+                Thread.Sleep(200);
+            }
+
+            return false;
+        });
+
+        var reports = FuzzSession.Run(
+            new FuzzSessionOptions
+            {
+                TargetOverrides = [target],
+                IterationsPerTarget = 5,
+                MaxIterationTime = TimeSpan.FromMilliseconds(50),
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        var report = reports.Single();
+        Assert.Empty(report.Findings);
+        Assert.Equal(5, report.Iterations);
+    }
+
+    [Fact]
+    public void Долгие_итерации_подряд_считаются_зависанием()
+    {
+        var target = new FuzzTarget(FuzzCorpus.ParserCbor, _ =>
+        {
+            Thread.Sleep(120);
+            return false;
+        });
+
+        var reports = FuzzSession.Run(
+            new FuzzSessionOptions
+            {
+                TargetOverrides = [target],
+                IterationsPerTarget = 10,
+                MaxIterationTime = TimeSpan.FromMilliseconds(50),
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        var report = reports.Single();
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal("Зависание", finding.Kind);
+    }
+
+    [Fact]
     public void Прогон_по_всем_целям_даёт_отчёт_по_каждой()
     {
         var reports = FuzzSession.Run(
