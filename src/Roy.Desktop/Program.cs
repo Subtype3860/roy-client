@@ -74,15 +74,18 @@ internal sealed class Program
 
         // Стенды замеров §10.1: бюджеты медиа (AC-22) и показатели интерфейса
         // (AC-15) — конвертация, публикация, лента, орфография, перемотка.
-        // Запускаются без окна.
+        // Стенд прокрутки рисует настоящее окно, остальные запускаются без окна.
         var benchOptions = BenchOptions.TryParse(args);
         if (benchOptions is not null)
         {
             try
             {
-                return benchOptions.Kind == BenchKind.Ui
-                    ? UiBenchHost.RunAsync(benchOptions).GetAwaiter().GetResult()
-                    : MediaBenchHost.RunAsync(benchOptions).GetAwaiter().GetResult();
+                return benchOptions.Kind switch
+                {
+                    BenchKind.Ui => UiBenchHost.RunAsync(benchOptions).GetAwaiter().GetResult(),
+                    BenchKind.Scroll => ScrollBenchHost.RunAsync(benchOptions).GetAwaiter().GetResult(),
+                    _ => MediaBenchHost.RunAsync(benchOptions).GetAwaiter().GetResult(),
+                };
             }
             catch (Exception ex)
             {

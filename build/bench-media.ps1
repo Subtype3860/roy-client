@@ -1,4 +1,4 @@
-#<#
+<#
 .SYNOPSIS
     Замер бюджетов §10.1 (AC-22): конвертация ролика, публикация фото, запуск плеера, раздача в LAN.
 
@@ -56,11 +56,18 @@ New-Item -ItemType Directory -Force -Path $Artifacts | Out-Null
 Write-Host "Стенд замеров §10.1: ролик $Seconds с, раздача $(([math]::Round($Seeding / 1MB, 1))) МБ" -ForegroundColor Cyan
 Write-Host "Отчёт: $(Join-Path $Artifacts 'bench-media.json')"
 
-& $Exe "--bench=media" "--bench-artifacts=$Artifacts" "--bench-seconds=$Seconds" "--bench-seeding=$Seeding" "--bench-budget=$($BudgetSeconds * 1000)"
-$code = $LASTEXITCODE
+# Приложение собрано как WinExe, поэтому обычный вызов не ждёт его завершения.
+# Запускаем через Start-Process и ждём: иначе отчёт читается до его записи.
+$process = Start-Process -FilePath $Exe -NoNewWindow -Wait -PassThru -ArgumentList @(
+    '--bench=media'
+    "--bench-artifacts=$Artifacts"
+    "--bench-seconds=$Seconds"
+    "--bench-seeding=$Seeding"
+    "--bench-budget=$($BudgetSeconds * 1000)"
+)
 
-if ($code -ne 0) {
-    throw "Стенд завершился с кодом $code"
+if ($process.ExitCode -ne 0) {
+    throw "Стенд завершился с кодом $($process.ExitCode)"
 }
 
 Write-Host "Готово." -ForegroundColor Green

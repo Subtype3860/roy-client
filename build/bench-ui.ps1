@@ -51,11 +51,16 @@ New-Item -ItemType Directory -Force -Path $Artifacts | Out-Null
 Write-Host "Стенд показателей интерфейса §10.1: постов $Posts" -ForegroundColor Cyan
 Write-Host "Отчёт: $(Join-Path $Artifacts 'bench-ui.json')"
 
-& $Exe "--bench=ui" "--bench-artifacts=$Artifacts" "--bench-posts=$Posts"
-$code = $LASTEXITCODE
+# Приложение собрано как WinExe, поэтому обычный вызов не ждёт его завершения.
+# Запускаем через Start-Process и ждём: иначе отчёт читается до его записи.
+$process = Start-Process -FilePath $Exe -NoNewWindow -Wait -PassThru -ArgumentList @(
+    '--bench=ui'
+    "--bench-artifacts=$Artifacts"
+    "--bench-posts=$Posts"
+)
 
-if ($code -ne 0) {
-    throw "Стенд завершился с кодом $code"
+if ($process.ExitCode -ne 0) {
+    throw "Стенд завершился с кодом $($process.ExitCode)"
 }
 
 Write-Host "Готово." -ForegroundColor Green

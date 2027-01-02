@@ -319,6 +319,9 @@ internal enum BenchKind
 
     /// <summary>Лента, сохранение, орфография, перемотка и память (§10.1, AC-15).</summary>
     Ui,
+
+    /// <summary>Прокрутка ленты: кадры настоящего окна (§10.1, AC-15).</summary>
+    Scroll,
 }
 
 /// <summary>Параметры стенда замеров (§10.1).</summary>
@@ -328,7 +331,11 @@ internal sealed record BenchOptions(
     int Seconds,
     long BudgetMs,
     int SeedingBytes,
-    int Posts)
+    int Posts,
+    int ScrollSteps = 120,
+    int ScrollStepPx = 120,
+    int WindowWidth = 1200,
+    int WindowHeight = 900)
 {
     /// <summary>Постов в ленте для замера: §10.1 требует список из 1000 постов.</summary>
     public const int DefaultPosts = 1000;
@@ -341,6 +348,10 @@ internal sealed record BenchOptions(
         var budget = VideoBudget.DesktopBudgetMs;
         var seeding = 20 * 1024 * 1024;
         var posts = DefaultPosts;
+        var scrollSteps = 120;
+        var scrollStepPx = 120;
+        var windowWidth = 1200;
+        var windowHeight = 900;
 
         foreach (var arg in args)
         {
@@ -350,6 +361,7 @@ internal sealed record BenchOptions(
                 {
                     "media" => BenchKind.Media,
                     "ui" => BenchKind.Ui,
+                    "scroll" => BenchKind.Scroll,
                     _ => (BenchKind?)null,
                 };
             }
@@ -377,6 +389,26 @@ internal sealed record BenchOptions(
             {
                 posts = count;
             }
+            else if (arg.StartsWith("--bench-scroll-steps=", StringComparison.OrdinalIgnoreCase)
+                     && int.TryParse(arg["--bench-scroll-steps=".Length..], out var steps) && steps > 0)
+            {
+                scrollSteps = steps;
+            }
+            else if (arg.StartsWith("--bench-scroll-step=", StringComparison.OrdinalIgnoreCase)
+                     && int.TryParse(arg["--bench-scroll-step=".Length..], out var step) && step > 0)
+            {
+                scrollStepPx = step;
+            }
+            else if (arg.StartsWith("--bench-width=", StringComparison.OrdinalIgnoreCase)
+                     && int.TryParse(arg["--bench-width=".Length..], out var width) && width > 0)
+            {
+                windowWidth = width;
+            }
+            else if (arg.StartsWith("--bench-height=", StringComparison.OrdinalIgnoreCase)
+                     && int.TryParse(arg["--bench-height=".Length..], out var height) && height > 0)
+            {
+                windowHeight = height;
+            }
         }
 
         if (kind is null)
@@ -390,7 +422,11 @@ internal sealed record BenchOptions(
             seconds,
             budget,
             seeding,
-            posts);
+            posts,
+            scrollSteps,
+            scrollStepPx,
+            windowWidth,
+            windowHeight);
     }
 }
 

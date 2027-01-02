@@ -16,6 +16,11 @@
 
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <!-- Стенд прокрутки ленты: настоящее окно в headless-режиме,
+         поэтому нужен движок отрисовки Skia (AC-15). -->
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
   </ItemGroup>
 
   <ItemGroup>

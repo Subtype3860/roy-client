@@ -8,7 +8,9 @@ public partial class FeedView : UserControl
     public FeedView()
     {
         InitializeComponent();
-        FeedScroll.ScrollChanged += OnFeedScrolled;
+
+        // Подписка на прокрутку уже есть в разметке (ScrollChanged="OnFeedScrolled"):
+        // вторая подписка звала бы догрузку страницы дважды на каждый шаг.
     }
 
     /// <summary>

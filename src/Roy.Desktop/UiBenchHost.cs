@@ -56,25 +56,19 @@ internal static class UiBenchHost
             Posts = options.Posts,
         };
 
-        using var store = new LiteDbLocalStore(Path.Combine(root, "roy.db"));
-        var secrets = DesktopSecretStore.Create(Path.Combine(root, "secrets"));
-        var vault = new SodiumIdentityVault(new SodiumKeyGenerator(), secrets, store);
-        var signer = new SodiumEd25519Signer();
-        var clock = new SystemClock();
-
-        var bootstrap = await new BootstrapIdentity(vault, store, signer, clock)
-            .RunAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        var identity = bootstrap.Identity;
-
         // Наполнение базы: посты, комментарии и диалоги (§10.1: 1000 постов,
-        // 1000 комментариев, 100 диалогов).
+        // 1000 комментариев, 100 диалогов). Начинка общая со стендом прокрутки.
         var setup = Stopwatch.StartNew();
-        var postIds = await CreatePostsAsync(store, signer, identity, bootstrap.Manifest, options.Posts, cancellationToken)
+        using var data = await BenchData
+            .PrepareAsync(root, options.Posts, cancellationToken)
             .ConfigureAwait(false);
-        await CreateCommentsAsync(store, signer, identity, bootstrap.Manifest, postIds, cancellationToken)
-            .ConfigureAwait(false);
+
+        var store = data.Store;
+        var identity = data.Identity;
+        var vault = data.Vault;
+        var signer = data.Signer;
+        var clock = data.Clock;
+
         await CreateDialogsAsync(store, clock, Dialogs, cancellationToken).ConfigureAwait(false);
         setup.Stop();
         report.SetupMs = setup.ElapsedMilliseconds;
@@ -314,90 +308,6 @@ internal static class UiBenchHost
 
         Console.WriteLine(json);
         return report.Ok ? 0 : 1;
-    }
-
-    /// <summary>Посты канала: подписанные события типа post.create.</summary>
-    private static async Task<IReadOnlyList<string>> CreatePostsAsync(
-        LiteDbLocalStore store,
-        SodiumEd25519Signer signer,
-        Identity identity,
-        ChannelManifest manifest,
-        int count,
-        CancellationToken cancellationToken)
-    {
-        var postIds = new List<string>(count);
-
-        for (var index = 0; index < count; index++)
-        {
-            var evt = new ChannelEvent
-            {
-                Type = EventTypes.PostCreate,
-                Channel = identity.ChannelId,
-                Author = identity.Fingerprint,
-                Epoch = manifest.Epoch,
-                Lamport = index + 1,
-
-                // Новость ссылается на предыдущую: журнал остаётся связным и
-                // число голов канала не растёт (§5.11).
-                Parents = postIds.Count > 0 ? [postIds[^1]] : [],
-                CreatedAt = DateTimeOffset.UtcNow.AddSeconds(-index),
-                Body = new JsonObject
-                {
-                    ["text"] = $"Новость номер {index} для замера ленты",
-                    ["allowComments"] = true,
-                },
-            };
-
-            var signed = EventSigning.Sign(
-                evt,
-                signer,
-                identity.Keys.Ed25519SecretKey,
-                identity.Keys.Ed25519PublicKey);
-
-            await store.SaveEventAsync(signed, evt.CreatedAt, cancellationToken).ConfigureAwait(false);
-            postIds.Add(signed.Id);
-        }
-
-        return postIds;
-    }
-
-    /// <summary>Комментарии к постам: подписанные события типа post.comment.</summary>
-    private static async Task CreateCommentsAsync(
-        LiteDbLocalStore store,
-        SodiumEd25519Signer signer,
-        Identity identity,
-        ChannelManifest manifest,
-        IReadOnlyList<string> postIds,
-        CancellationToken cancellationToken)
-    {
-        for (var index = 0; index < postIds.Count; index++)
-        {
-            var evt = new ChannelEvent
-            {
-                Type = EventTypes.PostComment,
-                Channel = identity.ChannelId,
-                Author = identity.Fingerprint,
-                Epoch = manifest.Epoch,
-                Lamport = postIds.Count + index + 1,
-
-                // Комментарий отвечает на новость: она становится родителем.
-                Parents = [postIds[index]],
-                CreatedAt = DateTimeOffset.UtcNow.AddSeconds(-index),
-                Body = new JsonObject
-                {
-                    ["postId"] = postIds[index],
-                    ["text"] = $"Комментарий номер {index}",
-                },
-            };
-
-            var signed = EventSigning.Sign(
-                evt,
-                signer,
-                identity.Keys.Ed25519SecretKey,
-                identity.Keys.Ed25519PublicKey);
-
-            await store.SaveEventAsync(signed, evt.CreatedAt, cancellationToken).ConfigureAwait(false);
-        }
     }
 
     /// <summary>Диалоги: локальная история личных сообщений (§10.1: 100 диалогов).</summary>
