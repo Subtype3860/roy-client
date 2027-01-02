@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Roy.Application.Abstractions;
+using Roy.Application.UseCases;
 using Roy.Core.Calls;
 using Roy.Platform.Abstractions;
 
@@ -29,6 +30,9 @@ public sealed partial class CallViewModel : ViewModelBase, IDisposable
     private readonly IPeerDirectory _peers;
     private readonly ICallHistoryStore _history;
     private readonly ISystemNotifier? _notifier;
+    private readonly CallSettingsService? _settings;
+    private readonly BackgroundMode? _background;
+    private bool _applyingSettings;
 
     private long _lastRemoteRenderTicks;
     private long _lastLocalRenderTicks;
@@ -40,7 +44,9 @@ public sealed partial class CallViewModel : ViewModelBase, IDisposable
         ICallHistoryStore history,
         ICameraCapture? camera = null,
         IMicrophoneCapture? microphone = null,
-        ISystemNotifier? notifier = null)
+        ISystemNotifier? notifier = null,
+        CallSettingsService? settings = null,
+        BackgroundMode? background = null)
     {
         _calls = calls;
         _peers = peers;
@@ -48,6 +54,8 @@ public sealed partial class CallViewModel : ViewModelBase, IDisposable
         Camera = camera;
         Microphone = microphone;
         _notifier = notifier;
+        _settings = settings;
+        _background = background;
 
         _calls.StatusChanged += OnCallStatusChanged;
         _calls.RemoteVideoReceived += OnRemoteVideo;
@@ -546,6 +554,197 @@ public sealed partial class CallViewModel : ViewModelBase, IDisposable
         {
             handle.Free();
         }
+    }
+
+
+    /// <summary>Адреса STUN и TURN: по одному в строке (ST-01, CA-05).</summary>
+    [ObservableProperty]
+    private string _iceServersText = string.Empty;
+
+    /// <summary>Всегда через TURN: прямой адрес скрыт от собеседника (CA-10).</summary>
+    [ObservableProperty]
+    private bool _alwaysUseTurn;
+
+    /// <summary>Принимать звонки в фоне: приложение остаётся живым (ST-01, CA-06).</summary>
+    [ObservableProperty]
+    private bool _acceptCallsInBackground;
+
+    /// <summary>Состояние настроек звонков: одной строкой о том, что сохранено (ST-03).</summary>
+    [ObservableProperty]
+    private string _callSettingsStatus = "Настройки звонков: загружаются…";
+
+    /// <summary>Ошибка настроек звонков: неверный адрес называется прямо.</summary>
+    [ObservableProperty]
+    private string _callSettingsError = string.Empty;
+
+    /// <summary>TURN настроен: без него соединение через NAT невозможно (CA-05).</summary>
+    public bool HasTurn => _settings?.Current.HasTurn ?? false;
+
+    /// <summary>Правило соединения: по умолчанию прямое, релей — по выбору (CA-10).</summary>
+    public string ConnectionPolicyText
+    {
+        get
+        {
+            if (!AlwaysUseTurn)
+            {
+                return "Прямое соединение предпочтительнее, TURN — запасной путь через NAT (CA-05).";
+            }
+
+            return HasTurn
+                ? "Соединение только через TURN: прямой адрес скрыт от собеседника (CA-10)."
+                : "Режим «всегда через TURN» включён, но адрес TURN не задан: пока действует прямое соединение.";
+        }
+    }
+
+    /// <summary>Поддерживается ли приём звонков в фоне на этой платформе (CA-06).</summary>
+    public bool CanAcceptCallsInBackground => _background?.IsSupported ?? false;
+
+    /// <summary>
+    /// Читает настройки звонков при старте: адреса STUN/TURN и режим релея.
+    /// После этого следующий звонок идёт с указанными пользователем адресами (ST-01, CA-05).
+    /// </summary>
+    public async Task InitializeCallSettingsAsync()
+    {
+        if (_settings is not null)
+        {
+            var settings = await _settings.InitializeAsync().ConfigureAwait(true);
+
+            _applyingSettings = true;
+            try
+            {
+                IceServersText = string.Join('\n', settings.IceServers);
+                AlwaysUseTurn = settings.AlwaysUseTurn;
+            }
+            finally
+            {
+                _applyingSettings = false;
+            }
+        }
+
+        if (_background is not null)
+        {
+            _applyingSettings = true;
+            try
+            {
+                AcceptCallsInBackground = _background.IsEnabled;
+            }
+            finally
+            {
+                _applyingSettings = false;
+            }
+        }
+
+        OnPropertyChanged(nameof(HasTurn));
+        OnPropertyChanged(nameof(ConnectionPolicyText));
+        CallSettingsStatus = DescribeCallSettings();
+    }
+
+    /// <summary>Сохраняет адреса STUN и TURN: применяются к следующему звонку (ST-01, CA-05).</summary>
+    [RelayCommand]
+    private async Task SaveCallSettingsAsync()
+    {
+        if (_settings is null)
+        {
+            CallSettingsError = "Настройки звонков в этой сборке недоступны.";
+            return;
+        }
+
+        var result = await _settings.SaveAsync(IceServersText, AlwaysUseTurn).ConfigureAwait(true);
+
+        _applyingSettings = true;
+        try
+        {
+            IceServersText = string.Join('\n', result.Settings.IceServers);
+            AlwaysUseTurn = result.Settings.AlwaysUseTurn;
+        }
+        finally
+        {
+            _applyingSettings = false;
+        }
+
+        OnPropertyChanged(nameof(HasTurn));
+        OnPropertyChanged(nameof(ConnectionPolicyText));
+
+        CallSettingsError = result.Rejected.Count > 0
+            ? "Отброшены неверные адреса: " + string.Join(", ", result.Rejected)
+            : string.Empty;
+
+        CallSettingsStatus = result.Rejected.Count > 0
+            ? "Сохранено с замечанием: часть адресов отброшена."
+            : "Настройки сохранены: применяются к следующему звонку.";
+    }
+
+    /// <summary>Режим «всегда через TURN» включается сразу и сохраняется (CA-10).</summary>
+    partial void OnAlwaysUseTurnChanged(bool value)
+    {
+        if (_applyingSettings)
+        {
+            return;
+        }
+
+        _ = ApplyAlwaysUseTurnAsync(value);
+    }
+
+    /// <summary>Приём звонков в фоне: тот же фоновый режим, что на экране «Фон» (CA-06).</summary>
+    partial void OnAcceptCallsInBackgroundChanged(bool value)
+    {
+        if (_applyingSettings)
+        {
+            return;
+        }
+
+        _ = ApplyAcceptCallsInBackgroundAsync(value);
+    }
+
+    private async Task ApplyAlwaysUseTurnAsync(bool value)
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        var result = await _settings.SaveAsync(IceServersText, value).ConfigureAwait(true);
+
+        OnPropertyChanged(nameof(HasTurn));
+        OnPropertyChanged(nameof(ConnectionPolicyText));
+
+        CallSettingsError = result.Rejected.Count > 0
+            ? "Отброшены неверные адреса: " + string.Join(", ", result.Rejected)
+            : string.Empty;
+
+        CallSettingsStatus = value
+            ? "Сохранено: соединение только через TURN (CA-10)."
+            : "Сохранено: прямое соединение предпочтительнее (CA-05).";
+    }
+
+    private async Task ApplyAcceptCallsInBackgroundAsync(bool value)
+    {
+        if (_background is null)
+        {
+            return;
+        }
+
+        await _background.SetEnabledAsync(value).ConfigureAwait(true);
+
+        CallSettingsStatus = value
+            ? "Фоновый режим включён: приложение принимает звонки в фоне (CA-06)."
+            : "Фоновый режим выключен: закрытие окна завершает приложение (CA-06).";
+    }
+
+    /// <summary>Одной строкой о том, как пойдёт звонок сейчас (ST-03).</summary>
+    private string DescribeCallSettings()
+    {
+        var turn = HasTurn
+            ? "TURN задан"
+            : "TURN не задан: при мобильной сети звонок может не состояться";
+
+        var policy = AlwaysUseTurn && HasTurn
+            ? "только релей"
+            : AlwaysUseTurn
+                ? "релей запрошен, но без адреса TURN"
+                : "прямое соединение предпочтительнее";
+
+        return turn + "; " + policy + ".";
     }
 
     public void Dispose()

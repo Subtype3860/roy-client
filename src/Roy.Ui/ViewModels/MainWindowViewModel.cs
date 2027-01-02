@@ -186,6 +186,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             await File.WriteAllTextAsync(StartupOptions.ExportAddressPath, network.ListenAddress).ConfigureAwait(true);
         }
 
+        // Настройки звонков: адреса STUN/TURN из настроек применяются к следующему звонку (ST-01).
+        await Call.InitializeCallSettingsAsync().ConfigureAwait(true);
+
         // Готовность к звонкам: подписка на входящий топик (CA-06).
         await _calls.StartAsync().ConfigureAwait(true);
 

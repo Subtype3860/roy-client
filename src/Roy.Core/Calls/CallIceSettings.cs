@@ -4,7 +4,7 @@ namespace Roy.Core.Calls;
 /// Настройки ICE для звонка (CA-05): адреса STUN/TURN и признак наличия TURN.
 /// Без TURN соединение через NAT не устанавливается — об этом клиент сообщает прямо.
 /// </summary>
-public sealed record CallIceSettings(IReadOnlyList<string> Servers, bool HasTurn)
+public sealed record CallIceSettings(IReadOnlyList<string> Servers, bool HasTurn, bool RelayOnly = false)
 {
     /// <summary>Пустые настройки: только прямые соединения.</summary>
     public static CallIceSettings Empty { get; } = new(Array.Empty<string>(), false);
@@ -40,6 +40,20 @@ public sealed record CallIceSettings(IReadOnlyList<string> Servers, bool HasTurn
 
         rejected = invalid;
         return new CallIceSettings(servers, hasTurn);
+    }
+
+    /// <summary>
+    /// Разбирает список адресов из текста настроек: по одному в строке либо через «;».
+    /// Пустые строки пропускаются, неверные адреса возвращаются отдельно,
+    /// чтобы пользователь увидел, что именно отброшено.
+    /// </summary>
+    public static CallIceSettings ParseText(string? text, out IReadOnlyList<string> rejected)
+    {
+        var raw = (text ?? string.Empty).Split(
+            ['\r', '\n', ';'],
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        return Parse(raw, out rejected);
     }
 
     /// <summary>Разбирает адрес ICE: схема, необязательные учётные данные, хост и порт.</summary>

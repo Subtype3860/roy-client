@@ -32,6 +32,11 @@ public static class CallIceConfiguration
             }
         }
 
+        // «Всегда через TURN»: кандидаты собираются только релейные, прямой IP скрыт (CA-10).
+        configuration.iceTransportPolicy = settings.RelayOnly
+            ? RTCIceTransportPolicy.relay
+            : RTCIceTransportPolicy.all;
+
         return configuration;
     }
 }

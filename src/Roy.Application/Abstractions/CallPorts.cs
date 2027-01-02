@@ -157,3 +157,14 @@ public interface INetworkCallService
 {
     Task<NetworkCallReport> RunAsync(NetworkCallRequest request, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// Источник настроек ICE для звонка (CA-05): адреса STUN/TURN и режим релея.
+/// Сервис звонка читает их перед каждым звонком, поэтому новая настройка
+/// применяется без перезапуска приложения.
+/// </summary>
+public interface ICallIceProvider
+{
+    /// <summary>Настройки ICE, действующие для следующего звонка.</summary>
+    Roy.Core.Calls.CallIceSettings Current { get; }
+}

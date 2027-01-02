@@ -157,6 +157,10 @@ public static class AppComposition
         var callAuthenticator = new CallSignalAuthenticator(vault, signer, store, store);
         var ice = CallIceSettings.Parse(Roy.Ui.StartupOptions.IceServers, out _);
 
+        // Настройки звонков (ST-01, CA-05, CA-10): адреса TURN из интерфейса и режим релея.
+        // Сервис звонка читает их перед каждым звонком, поэтому смена TURN не требует перезапуска.
+        var callSettings = new CallSettingsService(store, ice);
+
         var calls = new P2PCallService(
             transport,
             store,
@@ -167,8 +171,21 @@ public static class AppComposition
             services.Speaker,
             tracePath: Roy.Ui.StartupOptions.CallTracePath,
             ice: ice,
-            permissions: services.Permissions);
-        var callView = new CallViewModel(calls, store, store, services.Camera, services.Microphone, services.Notifier);
+            permissions: services.Permissions,
+            iceProvider: callSettings);
+
+        // Фоновый режим — общий источник истины для экранов «Фон» и «Звонок» (CA-06).
+        var backgroundMode = new BackgroundMode(store, services.BackgroundRunner, services.AutoStart);
+
+        var callView = new CallViewModel(
+            calls,
+            store,
+            store,
+            services.Camera,
+            services.Microphone,
+            services.Notifier,
+            callSettings,
+            backgroundMode);
 
         // Встроенный WebM-плеер ленты (§5.8, PL-01): свой декодер VP9 и Opus,
         // звук выводится на устройство, внешний плеер не открывается.
@@ -221,7 +238,7 @@ public static class AppComposition
             mediaPipelineView,
             callView,
             storageView,
-            new BackgroundViewModel(new BackgroundMode(store, services.BackgroundRunner, services.AutoStart), mediaPolicy),
+            new BackgroundViewModel(backgroundMode, mediaPolicy),
             channelView,
             blockedView,
             chatView,
