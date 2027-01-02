@@ -66,7 +66,12 @@ public sealed partial class MediaEditorViewModel : ViewModelBase
     [ObservableProperty]
     private string _attachmentName = string.Empty;
 
-    /// <summary>Отмена исходного кадра.</summary>
+    /// <summary>
+    /// Исходный кадр, к которому возвращает «Сброс» (ME-08). Правка начинается
+    /// с того, что было при открытии редактора, а не с пустого кадра по умолчанию.
+    /// </summary>
+    private EditSnapshot _original = EditSnapshot.Empty;
+
     /// <summary>Любое изменение параметров помечает правку как несохранённую.</summary>
     partial void OnRotationChanged(int value) => HasChanges = true;
 
@@ -122,15 +127,15 @@ public sealed partial class MediaEditorViewModel : ViewModelBase
     [RelayCommand]
     private void Reset()
     {
-        Rotation = 0;
-        Scale = 1.0;
-        CropLeft = 0;
-        CropTop = 0;
-        CropRight = 1;
-        CropBottom = 1;
-        TrimStart = 0;
-        TrimEnd = IsVideo ? SourceDuration : 0;
-        Muted = false;
+        Rotation = _original.Rotation;
+        Scale = _original.Scale;
+        CropLeft = _original.CropLeft;
+        CropTop = _original.CropTop;
+        CropRight = _original.CropRight;
+        CropBottom = _original.CropBottom;
+        TrimStart = _original.TrimStart;
+        TrimEnd = _original.TrimEnd;
+        Muted = _original.Muted;
         HasChanges = false;
     }
 
@@ -198,7 +203,26 @@ public sealed partial class MediaEditorViewModel : ViewModelBase
         SourceDuration = attachment.Duration;
         HasChanges = false;
         ShowCancelConfirm = false;
+
+        // Исходный кадр запоминается при открытии редактора: «Сброс» возвращает
+        // именно его, а не пустой кадр по умолчанию.
+        _original = Snapshot();
     }
+
+    /// <summary>Снимок текущих параметров правки.</summary>
+    private EditSnapshot Snapshot()
+        => new(
+            Rotation,
+            Scale,
+            CropLeft,
+            CropTop,
+            CropRight,
+            CropBottom,
+            TrimStart,
+            TrimEnd,
+            Muted,
+            SourceDuration,
+            IsVideo);
 
     public Action? OnCancel { get; set; }
 
@@ -239,6 +263,35 @@ public sealed partial class MediaEditorViewModel : ViewModelBase
         ? $"Поворот {Rotation}°, кадр {CropLeft:0.00}–{CropRight:0.00}, время {TrimStart:0.0}–{TrimEnd:0.0} с"
           + (Muted ? ", без звука" : string.Empty)
         : $"Поворот {Rotation}°, масштаб {Scale:0.0}, кадр {CropLeft:0.00}–{CropRight:0.00}";
+}
+
+/// <summary>Исходный кадр редактора: к нему возвращает «Сброс» (ME-08).</summary>
+public sealed record EditSnapshot(
+    int Rotation,
+    double Scale,
+    double CropLeft,
+    double CropTop,
+    double CropRight,
+    double CropBottom,
+    double TrimStart,
+    double TrimEnd,
+    bool Muted,
+    double SourceDuration,
+    bool IsVideo)
+{
+    /// <summary>Пустой кадр: исходник без правок.</summary>
+    public static EditSnapshot Empty { get; } = new(
+        0,
+        1.0,
+        0,
+        0,
+        1.0,
+        1.0,
+        0,
+        0,
+        false,
+        30,
+        false);
 }
 
 /// <summary>Вложение новости: фото или видео с параметрами правки (CO-01).</summary>
