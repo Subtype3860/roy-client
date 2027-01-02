@@ -6,8 +6,9 @@ using Roy.Core.Media;
 namespace Roy.Infrastructure.Storage;
 
 /// <summary>
-/// Медиакэш устройства (§5.6): куски раздачи и собранные проверенные файлы
-/// в приватном каталоге данных приложения. Дополнительно ведётся учёт объёма,
+/// Медиакэш устройства (§5.6): собранные проверенные файлы в приватном
+/// каталоге данных приложения. Куски раздачи хранит рой BitTorrent (§4.2).
+/// Дополнительно ведётся учёт объёма,
 /// последнего обращения и отданных байтов — это основа квоты и экрана
 /// «Хранилище» (MD-04, MD-05, MD-11).
 /// </summary>
@@ -19,7 +20,7 @@ public sealed class FileMediaCache : IMediaCache
     private readonly Dictionary<string, MediaCacheEntry> _entries = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Файлы записей в памяти: какие куски приняты и какова длина собранного файла.
+    /// Состояние файлов записей в памяти: какова длина собранного файла.
     /// Список читается с диска один раз на запись — иначе опрос приёма перечитывает
     /// каталог на каждом проходе и приём большого файла встаёт (AC-22).
     /// </summary>
@@ -54,71 +55,6 @@ public sealed class FileMediaCache : IMediaCache
         }
     }
 
-    public void SavePiece(string mediaId, int index, byte[] data)
-    {
-        lock (_gate)
-        {
-            var directory = PieceDirectory(mediaId);
-            Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, index.ToString("D6") + ".bin");
-            var previous = File.Exists(path) ? new FileInfo(path).Length : 0;
-
-            WriteAtomic(path, data);
-            StateOf(mediaId).Pieces.Add(index);
-
-            // Объём пересчитывается по изменению куска: каталог не перечитывается
-            // целиком, иначе приём большого файла упирается в перебор файлов (AC-22).
-            Adjust(mediaId, data.LongLength - previous);
-        }
-    }
-
-    public byte[]? LoadPiece(string mediaId, int index)
-    {
-        lock (_gate)
-        {
-            var path = Path.Combine(PieceDirectory(mediaId), index.ToString("D6") + ".bin");
-            if (File.Exists(path))
-            {
-                Touch(mediaId);
-                return File.ReadAllBytes(path);
-            }
-
-            // Собранный файл заменяет куски: в кэше лежит одна копия, а кусок
-            // для пира вырезается из файла (MD-05: занятое место не удваивается).
-            return ReadSlice(mediaId, index);
-        }
-    }
-
-    /// <summary>
-    /// Есть ли кусок: проверка без чтения данных. Собранный файл заменяет куски,
-    /// поэтому кусок вырезается из него (MD-05).
-    /// </summary>
-    public bool HasPiece(string mediaId, int index)
-    {
-        lock (_gate)
-        {
-            if (index < 0)
-            {
-                return false;
-            }
-
-            LoadState(mediaId);
-            var state = StateOf(mediaId);
-
-            if (state.FileLength > 0)
-            {
-                var entry = _entries.GetValueOrDefault(mediaId);
-                if (entry is null || entry.PieceLength <= 0)
-                {
-                    return false;
-                }
-
-                return (long)index * entry.PieceLength < state.FileLength;
-            }
-
-            return state.Pieces.Contains(index);
-        }
-    }
 
     /// <summary>Состояние файлов записи: создаётся при первом обращении.</summary>
     private MediaState StateOf(string mediaId)
@@ -144,13 +80,13 @@ public sealed class FileMediaCache : IMediaCache
             var state = StateOf(mediaId);
             var current = _entries[mediaId];
 
-            var size = state.FileLength + state.PiecesBytes;
+            var size = state.FileLength;
 
             // Принятый объём: на диске он точнее, но без файлов остаётся
             // учёт из индекса — прогресс не должен обнуляться (AC-14).
             var received = state.FileLength > 0
                 ? state.FileLength
-                : Math.Max(current.BytesReceived, state.PiecesBytes);
+                : current.BytesReceived;
 
             _entries[mediaId] = current with { SizeBytes = size, BytesReceived = received };
         }
@@ -175,21 +111,7 @@ public sealed class FileMediaCache : IMediaCache
             state.FileLength = new FileInfo(file).Length;
         }
 
-        var directory = PieceDirectory(mediaId);
-        if (!Directory.Exists(directory))
-        {
-            return;
-        }
 
-        foreach (var path in Directory.EnumerateFiles(directory, "*.bin"))
-        {
-            var name = Path.GetFileNameWithoutExtension(path);
-            if (int.TryParse(name, out var index))
-            {
-                state.Pieces.Add(index);
-                state.PiecesBytes += new FileInfo(path).Length;
-            }
-        }
     }
 
     /// <summary>Сколько байт файла уже принято: из учёта, без чтения кусков.</summary>
@@ -201,76 +123,7 @@ public sealed class FileMediaCache : IMediaCache
         }
     }
 
-    /// <summary>Кусок вырезается из собранного файла; null — файла нет.</summary>
-    private byte[]? ReadSlice(string mediaId, int index)
-    {
-        var entry = _entries.GetValueOrDefault(mediaId);
-        if (entry is null || entry.PieceLength <= 0 || index < 0)
-        {
-            return null;
-        }
 
-        var path = Path.Combine(_root, Sanitize(mediaId), "file.bin");
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
-        var length = new FileInfo(path).Length;
-        var offset = (long)index * entry.PieceLength;
-        if (offset >= length)
-        {
-            return null;
-        }
-
-        var size = (int)Math.Min(entry.PieceLength, length - offset);
-        var buffer = new byte[size];
-
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        stream.Seek(offset, SeekOrigin.Begin);
-        stream.ReadExactly(buffer);
-
-        Touch(mediaId);
-        return buffer;
-    }
-
-    /// <summary>
-    /// Удаляет кусок раздачи: битый кусок не должен собираться в файл (AC-14).
-    /// После удаления кусок запрашивается у пиров заново.
-    /// </summary>
-    public void RemovePiece(string mediaId, int index)
-    {
-        lock (_gate)
-        {
-            var path = Path.Combine(PieceDirectory(mediaId), index.ToString("D6") + ".bin");
-            var hadPiece = File.Exists(path);
-            var removed = 0L;
-
-            if (hadPiece)
-            {
-                removed = new FileInfo(path).Length;
-                File.Delete(path);
-            }
-
-            // Собранный файл содержит этот кусок: он тоже становится негодным,
-            // иначе куски вырезались бы из битого файла (AC-14).
-            var file = Path.Combine(_root, Sanitize(mediaId), "file.bin");
-            var hadFile = File.Exists(file);
-            if (hadFile)
-            {
-                removed += new FileInfo(file).Length;
-                File.Delete(file);
-            }
-
-            if (hadPiece || hadFile)
-            {
-                var state = StateOf(mediaId);
-                state.Pieces.Remove(index);
-                state.FileLength = 0;
-                Adjust(mediaId, -removed);
-            }
-        }
-    }
 
     public void SaveFile(string mediaId, byte[] content)
     {
@@ -280,19 +133,10 @@ public sealed class FileMediaCache : IMediaCache
             Directory.CreateDirectory(directory);
             WriteAtomic(Path.Combine(directory, "file.bin"), content);
 
-            // Куски раздачи заменяются собранным файлом: в кэше лежит одна копия,
-            // а куски для пиров вырезаются из файла по запросу (MD-05).
-            var pieces = Path.Combine(directory, "pieces");
-            if (Directory.Exists(pieces))
-            {
-                Directory.Delete(pieces, recursive: true);
-            }
-
-            // Объём записи — размер файла: куски в ней больше не лежат.
+            // Объём записи — размер файла: в кэше лежит одна копия (MD-05).
             SetSize(mediaId, content.LongLength, important: true);
 
             var state = StateOf(mediaId);
-            state.Pieces.Clear();
             state.Loaded = true;
             state.FileLength = content.LongLength;
         }
@@ -469,16 +313,6 @@ public sealed class FileMediaCache : IMediaCache
         }
     }
 
-    /// <summary>
-    /// Изменение объёма записи: размер пересчитывается по частям, без обхода
-    /// каталога — иначе приём большого файла упирается в перебор файлов (AC-22).
-    /// </summary>
-    private void Adjust(string mediaId, long delta)
-    {
-        var current = _entries.GetValueOrDefault(mediaId);
-        SetSize(mediaId, (current?.SizeBytes ?? 0) + delta);
-    }
-
     /// <summary>Объём записи: обновляется частями, без обхода каталога (AC-22).</summary>
     private void SetSize(string mediaId, long size, bool important = false)
     {
@@ -601,8 +435,8 @@ public sealed class FileMediaCache : IMediaCache
 
     /// <summary>
     /// Запись файла целиком: сначала во временный файл, затем переименование.
-    /// После убийства процесса под именем куска остаётся либо целый файл, либо
-    /// ничего — битый кусок не попадёт в сборку и будет скачан заново (AC-14).
+    /// После убийства процесса под именем файла остаётся либо целый файл, либо
+    /// ничего — битый файл не попадёт в кэш и будет скачан заново (AC-14).
     /// </summary>
     private static void WriteAtomic(string path, byte[] data)
     {
@@ -627,8 +461,6 @@ public sealed class FileMediaCache : IMediaCache
         return total;
     }
 
-    private string PieceDirectory(string mediaId) => Path.Combine(_root, Sanitize(mediaId), "pieces");
-
     /// <summary>Идентификатор медиа используется как имя каталога: остаются только безопасные символы.</summary>
     private static string Sanitize(string value)
     {
@@ -636,15 +468,9 @@ public sealed class FileMediaCache : IMediaCache
         return chars.Length == 0 ? "media" : new string(chars);
     }
 
-    /// <summary>Файлы записи: принятые куски и длина собранного файла.</summary>
+    /// <summary>Состояние файла записи на диске.</summary>
     private sealed class MediaState
     {
-        /// <summary>Номера кусков, лежащих на диске.</summary>
-        public HashSet<int> Pieces { get; } = [];
-
-        /// <summary>Объём принятых кусков на диске, байт.</summary>
-        public long PiecesBytes { get; set; }
-
         /// <summary>Состояние прочитано с диска.</summary>
         public bool Loaded { get; set; }
 

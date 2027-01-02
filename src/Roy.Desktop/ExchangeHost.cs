@@ -63,7 +63,14 @@ internal static class ExchangeHost
             .RunAsync(cancellationToken).ConfigureAwait(false);
 
         var cache = new FileMediaCache(paths.CacheDirectory, clock);
-        var media = new MediaExchange(cache, transport);
+
+        // Рой раздачи BitTorrent v2: медиа идёт между пирами, а libp2p-топик несёт
+        // только объявление раздачи с адресом пира (§4.2).
+        using var swarm = new MonoTorrentSwarm(
+            Path.Combine(options.ExchangeDirectory, "swarm"),
+            options.AdvertisedHost);
+
+        var media = new MediaExchange(cache, transport, swarm);
         var sync = new SyncChannelEvents(
             store,
             transport,
@@ -255,7 +262,6 @@ internal static class ExchangeHost
             rejected += syncReport.Rejected;
 
             await context.Sync.PublishLocalAsync(cancellationToken).ConfigureAwait(false);
-            await context.Media.PumpAsync(cancellationToken).ConfigureAwait(false);
 
             var comments = await readComments.RunAsync(channelId, post.Id, cancellationToken).ConfigureAwait(false);
             commentReceived = comments.Any(item => string.Equals(item.Text, ReaderCommentText, StringComparison.Ordinal));
@@ -484,7 +490,6 @@ internal static class ExchangeHost
             }
 
             await context.Sync.PublishLocalAsync(cancellationToken).ConfigureAwait(false);
-            await context.Media.PumpAsync(cancellationToken).ConfigureAwait(false);
 
             await Task.Delay(300, cancellationToken).ConfigureAwait(false);
         }

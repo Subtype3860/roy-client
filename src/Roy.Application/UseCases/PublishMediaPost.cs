@@ -291,9 +291,8 @@ public sealed class PublishMediaPost
 
             await _exchange.ShareAsync(
                 identity.ChannelId,
-                metainfo.Infohash,
+                metainfo,
                 content,
-                (int)metainfo.PieceLength,
                 cancellationToken,
                 kind).ConfigureAwait(false);
         }

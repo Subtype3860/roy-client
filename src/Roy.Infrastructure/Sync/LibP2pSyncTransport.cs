@@ -45,7 +45,7 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
     private readonly ConcurrentQueue<SyncMessage> _inbox = new();
     private readonly object _gate = new();
     private readonly List<string> _subscribedChannels = [];
-    private readonly ConcurrentDictionary<string, Action<SyncMessage>> _messageHandlers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, List<Action<SyncMessage>>> _messageHandlers = new(StringComparer.Ordinal);
     private readonly string _advertisedHost;
     private readonly List<Multiaddress> _knownPeers = [];
     private readonly object _dhtGate = new();
@@ -658,12 +658,53 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
             return new Subscription(() => { });
         }
 
-        _messageHandlers[kind] = handler;
-        return new Subscription(() => _messageHandlers.TryRemove(kind, out _));
+        // Подписчиков на один вид сообщения может быть несколько: объявление
+        // раздачи слушают и обмен медиа, и проверка в тестах (§4.2).
+        var handlers = _messageHandlers.GetOrAdd(kind, _ => []);
+        lock (handlers)
+        {
+            handlers.Add(handler);
+        }
+
+        return new Subscription(() =>
+        {
+            lock (handlers)
+            {
+                handlers.Remove(handler);
+            }
+        });
     }
 
-    private Action<SyncMessage>? MessageHandlerFor(string kind)
-        => _messageHandlers.TryGetValue(kind, out var handler) ? handler : null;
+    /// <summary>Есть ли подписчики на вид сообщения.</summary>
+    private bool HasHandlers(string kind)
+        => _messageHandlers.TryGetValue(kind, out var handlers) && handlers.Count > 0;
+
+    /// <summary>Сообщение получают все подписчики вида: каждый отвечает сам за себя.</summary>
+    private void DeliverToHandlers(string kind, SyncMessage message)
+    {
+        if (!_messageHandlers.TryGetValue(kind, out var handlers))
+        {
+            return;
+        }
+
+        Action<SyncMessage>[] snapshot;
+        lock (handlers)
+        {
+            snapshot = [.. handlers];
+        }
+
+        foreach (var handler in snapshot)
+        {
+            try
+            {
+                handler(message);
+            }
+            catch (Exception)
+            {
+                // Ошибка подписчика не должна разрывать приём сообщений.
+            }
+        }
+    }
 
     private sealed class Subscription : IDisposable
     {
@@ -708,18 +749,9 @@ public sealed class LibP2pSyncTransport : INetworkSyncTransport, IAsyncDisposabl
 
         // Подписчик на вид сообщения получает его сразу: такие сообщения не занимают
         // общую очередь синхронизации.
-        var handler = MessageHandlerFor(kind);
-        if (handler is not null)
+        if (HasHandlers(kind))
         {
-            try
-            {
-                handler(message);
-            }
-            catch (Exception)
-            {
-                // Ошибка подписчика не должна разрывать приём сообщений.
-            }
-
+            DeliverToHandlers(kind, message);
             return;
         }
 

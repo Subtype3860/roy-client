@@ -103,6 +103,87 @@ public static class TorrentMetainfoBuilder
         return Bencode.Encode(top);
     }
 
+    /// <summary>
+    /// Полный файл .torrent, собранный из подписанного описания раздачи (§4.2).
+    /// Описание — это тот же словарь info, из которого вычислен инфохэш, поэтому
+    /// инфохэш собранного файла совпадает по построению (BEP 52).
+    /// </summary>
+    public static byte[] BuildTorrent(TorrentMetainfo metainfo)
+    {
+        var entries = BuildEntries(metainfo);
+        var info = BuildInfo(metainfo.Name, (int)metainfo.PieceLength, entries, Paths(entries));
+
+        var layers = new Bencode.BencodeBinaryDict();
+        foreach (var file in entries)
+        {
+            if (file.Pieces.Count == 0)
+            {
+                continue;
+            }
+
+            layers.Add(file.PiecesRoot, file.Pieces.SelectMany(p => p).ToArray());
+        }
+
+        var top = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["info"] = info,
+            ["piece layers"] = layers,
+        };
+
+        return Bencode.Encode(top);
+    }
+
+    /// <summary>
+    /// Инфохэш подписанного описания: SHA-256 от bencode-представления info (BEP 52).
+    /// Считается тем же кодом, что и при публикации, — расхождение невозможно.
+    /// </summary>
+    public static string ComputeInfohash(TorrentMetainfo metainfo)
+    {
+        var entries = BuildEntries(metainfo);
+        var info = BuildInfo(metainfo.Name, (int)metainfo.PieceLength, entries, Paths(entries));
+
+        return Convert.ToHexString(SHA256.HashData(Bencode.Encode(info))).ToLowerInvariant();
+    }
+
+    /// <summary>Файлы подписанного описания приводятся к виду сборки торрента.</summary>
+    private static List<TorrentBuildEntry> BuildEntries(TorrentMetainfo metainfo)
+    {
+        if (metainfo.Files.Count == 0)
+        {
+            throw new InvalidDataException("Описание раздачи не содержит файлов.");
+        }
+
+        MediaPieceHasher.ValidatePieceLength((int)metainfo.PieceLength);
+
+        var entries = new List<TorrentBuildEntry>();
+        foreach (var file in metainfo.Files)
+        {
+            entries.Add(new TorrentBuildEntry(
+                file.Name,
+                file.Size,
+                ParseRoot(file.PiecesRoot),
+                MediaPieceHasher.ParseLayer(file.PieceLayer)));
+        }
+
+        return entries;
+    }
+
+    /// <summary>Пути файлов описания: те же, что и при сборке торрента.</summary>
+    private static IReadOnlyList<IReadOnlyList<string>> Paths(IReadOnlyList<TorrentBuildEntry> entries)
+        => entries.Select(f => ValidatePath(f.Name)).ToList();
+
+    /// <summary>Корневой хеш файла из описания: шестнадцатеричная строка.</summary>
+    private static byte[] ParseRoot(string value)
+    {
+        try
+        {
+            return Convert.FromHexString(value);
+        }
+        catch (FormatException)
+        {
+            throw new InvalidDataException("Корневой хеш файла в описании раздачи неверен.");
+        }
+    }
     private static Dictionary<string, object> BuildInfo(
         string name,
         int pieceLength,

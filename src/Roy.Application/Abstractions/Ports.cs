@@ -259,31 +259,14 @@ public interface IFilePicker
 
 
 /// <summary>
-/// Локальное хранилище медиа: куски раздачи, собранные файлы и учёт объёма (§5.6, §5.8).
+/// Локальное хранилище медиа: собранные файлы и учёт объёма (§5.6, §5.8).
 /// Файл попадает в кэш только после проверки по SHA-256 и валидации.
+/// Куски раздачи хранит рой BitTorrent, а не кэш (§4.2).
 /// </summary>
 public interface IMediaCache
 {
-    /// <summary>Сохраняет кусок раздачи.</summary>
-    void SavePiece(string mediaId, int index, byte[] data);
-
-    /// <summary>Читает кусок раздачи; null — куска нет.</summary>
-    byte[]? LoadPiece(string mediaId, int index);
-
-    /// <summary>
-    /// Есть ли кусок раздачи: проверка без чтения данных. Ею пользуется приём,
-    /// иначе каждый опрос читает куски с диска (AC-22).
-    /// </summary>
-    bool HasPiece(string mediaId, int index);
-
-    /// <summary>Сколько байт файла уже принято: из учёта, без чтения кусков.</summary>
+    /// <summary>Сколько байт файла уже принято: из учёта, без чтения файла.</summary>
     long ReceivedBytes(string mediaId);
-
-    /// <summary>
-    /// Удаляет кусок раздачи: битый кусок не должен попасть в собранный файл.
-    /// После удаления кусок запрашивается у пиров заново (AC-14).
-    /// </summary>
-    void RemovePiece(string mediaId, int index);
 
     /// <summary>Сохраняет собранный и проверенный файл.</summary>
     void SaveFile(string mediaId, byte[] content);
@@ -339,6 +322,66 @@ public interface IMediaCache
     /// <summary>Суммарный объём занятого кэша, байт.</summary>
     long UsedBytes { get; }
 }
+
+/// <summary>
+/// Рой BitTorrent v2 (§4.2, §8.5): раздача и приём медиаобъектов.
+/// Байты идут между пирами протоколом v2, а сеть libp2p несёт только объявление
+/// раздачи и адрес пира: топиком медиа больше не передаётся.
+/// </summary>
+public interface ITorrentSwarm
+{
+    /// <summary>Готов ли рой к работе: движок поднят и слушает порт.</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>Адрес пира роя «ip:port»: его получают пиры из объявления раздачи.</summary>
+    string ListenAddress { get; }
+
+    /// <summary>
+    /// Ставит файл в раздачу и отдаёт адрес, по которому к нему идут пиры.
+    /// Движок проверяет файл по описанию раздачи: несовпадение корневых хешей
+    /// означает отказ (AC-03).
+    /// </summary>
+    Task<TorrentSeedResult> SeedAsync(
+        TorrentMetainfo metainfo,
+        byte[] content,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Забирает файл из роя по подписанному описанию раздачи.
+    /// Принятый файл сверяется с подписанным SHA-256, иначе он отвергается (AC-03).
+    /// </summary>
+    Task<TorrentFetchResult> FetchAsync(
+        TorrentMetainfo metainfo,
+        string? expectedSha256,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Добавляет адрес пира роя для раздачи с указанным инфохэшем.</summary>
+    void AddPeer(string infohash, string address);
+
+    /// <summary>Известен ли пир для раздачи с указанным инфохэшем.</summary>
+    bool HasPeer(string infohash);
+
+    /// <summary>
+    /// Раздаётся ли сейчас файл с указанным инфохэшем: только такой раздачей
+    /// узел отвечает на запрос читателя (§4.2).
+    /// </summary>
+    bool IsSeeding(string infohash);
+
+    /// <summary>
+    /// Останавливает раздачу или приём по инфохэшу и убирает рабочие файлы роя.
+    /// Раздача прекращается, когда файл вытеснен из кэша (MD-05, MD-12).
+    /// </summary>
+    Task ReleaseAsync(string infohash, CancellationToken cancellationToken = default);
+
+    /// <summary>Останавливает рой целиком: освобождает порт и рабочие файлы.</summary>
+    Task StopAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Результат постановки файла в раздачу роя.</summary>
+public sealed record TorrentSeedResult(bool Seeded, string? Error, string? Address);
+
+/// <summary>Результат приёма файла из роя.</summary>
+public sealed record TorrentFetchResult(bool Received, string? Error, byte[]? Content);
 
 
 /// <summary>

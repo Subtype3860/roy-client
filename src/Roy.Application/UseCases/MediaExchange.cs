@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Roy.Application.Abstractions;
@@ -6,41 +7,45 @@ using Roy.Core.Media;
 namespace Roy.Application.UseCases;
 
 /// <summary>
-/// Раздача медиаобъектов по P2P (PoC этапа 0, §5.7, §8.5): отправитель раскладывает файл на куски
-/// и объявляет раздачу, получатель запрашивает недостающие куски у пиров, проверяет хеш каждого
-/// куска и общий SHA-256 и только потом собирает файл. Файл, не прошедший проверку, не показывается
+/// Раздача медиаобъектов по торрент-рою (§5.7, §8.5, §4.2): автор отдаёт файл в раздачу
+/// BitTorrent v2, а в сеть libp2p уходит только объявление раздачи с адресом пира.
+/// Читатель получает файл из роя, сверяет его с подписанным SHA-256 и со слоем кусков
+/// из медиаинфо и только потом кладёт в кэш. Файл, не прошедший проверку, не показывается
 /// и не сидируется (§5.8).
 /// </summary>
 public sealed class MediaExchange
 {
-    /// <summary>Число попыток докачки: битый кусок удаляется и скачивается заново (AC-14).</summary>
-    private const int MaxFetchAttempts = 3;
+    /// <summary>Сколько ждём объявления раздачи, прежде чем признать пира недоступным.</summary>
+    private static readonly TimeSpan PeerWaitTimeout = TimeSpan.FromSeconds(20);
 
-    /// <summary>
-    /// Сколько кусков держится в запросе одновременно: столько и нужно, чтобы
-    /// канал был заполнен, а очередь сообщений не росла (§10.1: раздача в LAN
-    /// не менее 5 МБ/с).
-    /// </summary>
-    private const int MaxOutstandingPieces = 8;
-
-    /// <summary>Наименьшая пауза между попытками: пока передача идёт, ждать нечего.</summary>
-    private static readonly TimeSpan MinRequestDelay = TransferBackoff.MinDelay;
+    /// <summary>Как часто повторяется запрос объявления, пока пир не найден.</summary>
+    private static readonly TimeSpan PeerRequestInterval = TimeSpan.FromSeconds(2);
 
     private readonly IMediaCache _cache;
     private readonly INetworkSyncTransport _network;
+    private readonly ITorrentSwarm _swarm;
     private readonly MediaPolicyEngine? _policy;
 
-    /// <summary>Счётчик запросов кусков: делает каждое сообщение уникальным.</summary>
-    private int _requestCounter;
+    /// <summary>Свои раздачи: по инфохэшу — объявление с адресом пира.</summary>
+    private readonly ConcurrentDictionary<string, MediaOffer> _announced = new(StringComparer.Ordinal);
 
-    public MediaExchange(IMediaCache cache, INetworkSyncTransport network, MediaPolicyEngine? policy = null)
+    public MediaExchange(
+        IMediaCache cache,
+        INetworkSyncTransport network,
+        ITorrentSwarm swarm,
+        MediaPolicyEngine? policy = null)
     {
         _cache = cache;
         _network = network;
+        _swarm = swarm;
         _policy = policy;
+
+        // Объявления раздачи приходят подпиской: они не попадают в общую очередь
+        // и не забираются потоком синхронизации (§8.2).
+        _ = network.SubscribeMessages(SyncMessageKinds.Media, OnMediaMessage);
     }
 
-    public bool IsAvailable => _network.IsAvailable;
+    public bool IsAvailable => _network.IsAvailable && _swarm.IsAvailable;
 
     /// <summary>
     /// Причина приостановки передач по условиям сети и питания (MD-06);
@@ -53,17 +58,23 @@ public sealed class MediaExchange
             : await _policy.GetTransferBlockReasonAsync(cancellationToken).ConfigureAwait(false);
 
     /// <summary>
-    /// Отправитель: сохраняет куски в локальный кэш и объявляет раздачу в сети.
+    /// Автор: файл кладётся в кэш и в раздачу роя, а пиры узнают о раздаче
+    /// из объявления в сети libp2p (§5.7, §8.5).
     /// </summary>
     public async Task<MediaOffer> ShareAsync(
         string channelId,
-        string mediaId,
+        TorrentMetainfo metainfo,
         byte[] content,
-        int pieceLength,
         CancellationToken cancellationToken = default,
         MediaKind kind = MediaKind.Photo)
     {
-        MediaPieceHasher.ValidatePieceLength(pieceLength);
+        if (string.IsNullOrEmpty(metainfo.Infohash))
+        {
+            throw new ArgumentException("Описание раздачи без инфохэша.", nameof(metainfo));
+        }
+
+        var mediaId = metainfo.Infohash;
+        var pieceLength = (int)metainfo.PieceLength;
 
         // Место под файл освобождается до раскладки: квота хранилища соблюдается (MD-05).
         if (_policy is not null)
@@ -71,48 +82,59 @@ public sealed class MediaExchange
             await _policy.ApplyQuotaAsync(content.LongLength, cancellationToken).ConfigureAwait(false);
         }
 
-        // Число кусков в описании раздачи: их целостность проверяется по слою из медиаинфо.
-        var pieceCount = content.Length == 0 ? 0 : (content.Length + pieceLength - 1) / pieceLength;
-
-        var offer = new MediaOffer(
-            mediaId,
-            string.Empty,
-            Hash(content),
-            content.LongLength,
-            pieceLength,
-            pieceCount);
-
         // Учёт записи: вид, объём, прогресс и длина куска — для «Хранилища»
         // и порядка вытеснения (MD-11).
         _cache.Track(mediaId, kind, content.LongLength, content.LongLength, channelId, pieceLength);
 
         // Файл кладётся в кэш целиком: свой пост автор смотрит сразу, а встроенный
-        // плеер открывает только файлы кэша (PL-01, PL-04). Отдельные куски не
-        // дублируются: пиру кусок вырезается из файла, поэтому занятое место
-        // считается один раз (MD-05).
+        // плеер открывает только файлы кэша (PL-01, PL-04).
         _cache.SaveFile(mediaId, content);
+
+        // Число кусков в описании раздачи: их целостность проверяется по слою из медиаинфо.
+        var pieceCount = content.Length == 0 ? 0 : (content.Length + pieceLength - 1) / pieceLength;
+
+        var offer = new MediaOffer(
+            mediaId,
+            metainfo.Infohash,
+            Hash(content),
+            content.LongLength,
+            pieceLength,
+            pieceCount);
 
         // Раздача объявляется в сеть, только когда передачи разрешены (MD-06):
         // при тарифицируемой сети или питании от батареи файл лежит в кэше,
         // но пиры о нём не узнают.
-        if (await GetBlockReasonAsync(cancellationToken).ConfigureAwait(false) is null)
+        if (await GetBlockReasonAsync(cancellationToken).ConfigureAwait(false) is not null)
         {
-            await _network.PublishMessageAsync(
-                new SyncMessage(SyncMessageKinds.Media, channelId, BuildOffer(offer)),
-                cancellationToken).ConfigureAwait(false);
+            return offer;
         }
 
-        return offer;
+        // Файл встаёт в раздачу роя: куски идут протоколом v2, а не по топику (§4.2).
+        var seed = await _swarm.SeedAsync(metainfo, content, cancellationToken).ConfigureAwait(false);
+        if (!seed.Seeded || string.IsNullOrEmpty(seed.Address))
+        {
+            return offer;
+        }
+
+        var announced = offer with { SwarmAddress = seed.Address };
+
+        // Своя раздача запоминается: на запрос читателя узел отвечает адресом пира.
+        _announced[mediaId] = announced;
+
+        await PublishAsync(channelId, announced, cancellationToken).ConfigureAwait(false);
+
+        return announced;
     }
 
     /// <summary>
-    /// Получатель: запрашивает недостающие куски, проверяет их и собирает файл.
+    /// Читатель: файл забирается из роя по подписанному описанию раздачи,
+    /// сверяется с подписанным SHA-256 и со слоем кусков из медиаинфо
+    /// и только потом попадает в кэш (§8.5, шаг 3).
     /// </summary>
-    /// <param name="expectedPieces">Ожидаемые хеши кусков из медиаинфо.</param>
     public async Task<MediaFetchResult> FetchAsync(
         string channelId,
-        MediaOffer offer,
-        IReadOnlyList<byte[]> expectedPieces,
+        TorrentMetainfo metainfo,
+        string? expectedSha256,
         CancellationToken cancellationToken = default,
         MediaKind kind = MediaKind.Photo)
     {
@@ -124,34 +146,42 @@ public sealed class MediaExchange
             return new MediaFetchResult(false, blockReason, null, 0);
         }
 
+        if (string.IsNullOrEmpty(metainfo.Infohash))
+        {
+            return new MediaFetchResult(false, "В посте нет описания раздачи.", null, 0);
+        }
+
+        var mediaId = metainfo.Infohash;
+        var size = metainfo.Files.Count > 0 ? metainfo.Files[0].Size : 0;
+
         // Место под файл освобождается до загрузки (MD-05, AC-05).
         if (_policy is not null)
         {
-            await _policy.ApplyQuotaAsync(offer.Size, cancellationToken).ConfigureAwait(false);
+            await _policy.ApplyQuotaAsync(size, cancellationToken).ConfigureAwait(false);
         }
 
         // Учёт записи: объём уже скачанного известен из кэша — после перезапуска
         // прогресс не сбрасывается в ноль (AC-14). Объём берётся из учёта,
-        // без чтения кусков: иначе опрос приёма читает диск целиком (AC-22).
-        _cache.Track(offer.MediaId, kind, offer.Size, _cache.ReceivedBytes(offer.MediaId), channelId, offer.PieceLength);
+        // без чтения файла: иначе опрос приёма читает диск целиком (AC-22).
+        _cache.Track(mediaId, kind, size, _cache.ReceivedBytes(mediaId), channelId, (int)metainfo.PieceLength);
 
         // Активная загрузка не вытесняется, пока идёт приём (MD-05).
-        _cache.SetActive(offer.MediaId, true);
+        _cache.SetActive(mediaId, true);
 
         try
         {
-            return await FetchCoreAsync(channelId, offer, expectedPieces, cancellationToken).ConfigureAwait(false);
+            return await FetchCoreAsync(channelId, metainfo, expectedSha256, kind, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            _cache.SetActive(offer.MediaId, false);
+            _cache.SetActive(mediaId, false);
         }
     }
 
     /// <summary>
     /// Докачка файла по описанию раздачи из подписанного события (§8.5, шаг 3):
-    /// куски берутся только у пиров, файл проверяется по подписанному SHA-256
-    /// и по хешам кусков из медиаинфо, и только потом попадает в кэш.
+    /// файл берётся из роя, проверяется по подписанному SHA-256 и по хешам кусков
+    /// из медиаинфо, и только потом попадает в кэш.
     /// </summary>
     /// <param name="attachment">Вложение из подписанного события поста.</param>
     public async Task<MediaFetchResult> FetchAttachmentAsync(
@@ -170,326 +200,193 @@ public sealed class MediaExchange
             return new MediaFetchResult(false, "В посте не указан размер файла.", null, 0);
         }
 
-        var pieceLength = (int)metainfo.PieceLength;
-        if (pieceLength <= 0)
-        {
-            return new MediaFetchResult(false, "В посте указана неверная длина куска.", null, 0);
-        }
-
-        // Подписанный хеш файла — из события поста: объявление раздачи ему не доверяют.
-        var offer = new MediaOffer(
-            metainfo.Infohash,
-            metainfo.Infohash,
-            attachment.Sha256 ?? string.Empty,
-            attachment.Size,
-            pieceLength,
-            (int)((attachment.Size + pieceLength - 1) / pieceLength));
-
         var kind = string.Equals(attachment.Kind, MediaKinds.Video, StringComparison.Ordinal)
             ? MediaKind.Video
             : MediaKind.Photo;
 
-        return await FetchAsync(channelId, offer, ExpectedPieces(metainfo), cancellationToken, kind)
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>Хеши кусков из медиаинфо: слой кусков разобран по 32 байта на хеш.</summary>
-    private static IReadOnlyList<byte[]> ExpectedPieces(TorrentMetainfo metainfo)
-    {
-        var file = metainfo.Files.FirstOrDefault();
-        if (file is null || string.IsNullOrEmpty(file.PieceLayer))
-        {
-            return [];
-        }
-
-        byte[] blob;
-        try
-        {
-            blob = Convert.FromBase64String(file.PieceLayer);
-        }
-        catch (FormatException)
-        {
-            return [];
-        }
-
-        var result = new List<byte[]>();
-        for (var offset = 0; offset + 32 <= blob.Length; offset += 32)
-        {
-            result.Add(blob.AsSpan(offset, 32).ToArray());
-        }
-
-        return result;
+        // Подписанный хеш файла — из события поста: объявлению раздачи не доверяют.
+        return await FetchAsync(channelId, metainfo, attachment.Sha256, cancellationToken, kind).ConfigureAwait(false);
     }
 
     private async Task<MediaFetchResult> FetchCoreAsync(
         string channelId,
-        MediaOffer offer,
-        IReadOnlyList<byte[]> expectedPieces,
+        TorrentMetainfo metainfo,
+        string? expectedSha256,
+        MediaKind kind,
         CancellationToken cancellationToken)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(60);
+        var mediaId = metainfo.Infohash;
 
-        for (var attempt = 1; attempt <= MaxFetchAttempts; attempt++)
+        // Файл уже есть в кэше: повторно качать нечего (AC-14).
+        var cached = _cache.LoadFile(mediaId);
+        if (cached is not null && Matches(cached, expectedSha256, metainfo))
         {
-            // Недостающие куски: после перезапуска качаются только их, остальное
-            // уже лежит в кэше (AC-14).
-            var missing = MissingPieces(offer);
-            if (missing.Count > 0)
-            {
-                await RequestMissingAsync(channelId, offer, missing, deadline, cancellationToken).ConfigureAwait(false);
-
-                if (missing.Count > 0)
-                {
-                    return new MediaFetchResult(false, $"Не получены куски: {string.Join(", ", missing)}", null, 0);
-                }
-            }
-
-            // Проверка кусков по хешам из медиаинфо (§4.4): несовпавший кусок
-            // удаляется и скачивается заново — после обрыва загрузки файл не
-            // остаётся битым (AC-14).
-            if (RemoveBrokenPieces(offer, expectedPieces).Count > 0)
-            {
-                continue;
-            }
-
-            var content = Assemble(offer);
-            if (content is null)
-            {
-                return new MediaFetchResult(false, "Кусок не найден в кэше.", null, 0);
-            }
-
-            // Проверка файла целиком по SHA-256 (AC-03).
-            if (!string.IsNullOrEmpty(offer.Sha256)
-                && !string.Equals(Hash(content), offer.Sha256, StringComparison.Ordinal))
-            {
-                // Хеш файла не совпал: куски считаются битыми и удаляются —
-                // следующая попытка качает файл начисто (AC-14).
-                RemoveAllPieces(offer);
-                continue;
-            }
-
-            _cache.SaveFile(offer.MediaId, content);
-            return new MediaFetchResult(true, null, content, content.LongLength);
+            _cache.Track(mediaId, kind, cached.LongLength, cached.LongLength, channelId, (int)metainfo.PieceLength);
+            return new MediaFetchResult(true, null, cached, cached.LongLength);
         }
 
-        return new MediaFetchResult(false, "Файл не прошёл проверку при повторной загрузке.", null, 0);
-    }
+        // Пир раздачи приходит из объявления в сети libp2p: если объявление не
+        // дошло, узел повторяет запрос — адрес пира знает только автор раздачи (§4.2).
+        await WaitForPeerAsync(channelId, mediaId, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>Куски, которых нет в кэше: после перезапуска качаются только они (AC-14).</summary>
-    private List<int> MissingPieces(MediaOffer offer)
-    {
-        var missing = new List<int>();
-        for (var index = 0; index < offer.PieceCount; index++)
+        var fetched = await _swarm.FetchAsync(metainfo, expectedSha256, cancellationToken).ConfigureAwait(false);
+        if (!fetched.Received || fetched.Content is null)
         {
-            // Наличие куска проверяется без чтения данных: иначе опрос приёма
-            // читает с диска весь принятый файл (AC-22).
-            if (!_cache.HasPiece(offer.MediaId, index))
+            return new MediaFetchResult(false, fetched.Error ?? "Файл не получен из роя.", null, 0);
+        }
+
+        var content = fetched.Content;
+
+        // Проверка файла целиком по подписанному SHA-256 (AC-03).
+        if (!string.IsNullOrEmpty(expectedSha256) &&
+            !string.Equals(Hash(content), expectedSha256, StringComparison.Ordinal))
+        {
+            return new MediaFetchResult(false, "Файл не совпал с подписанным хешем.", null, 0);
+        }
+
+        // Проверка кусков по слою из медиаинфо (§4.4): битый файл в кэш не попадает.
+        if (!PiecesMatch(content, metainfo))
+        {
+            return new MediaFetchResult(false, "Кусок файла не совпал с описанием раздачи.", null, 0);
+        }
+
+        _cache.SaveFile(mediaId, content);
+        _cache.Track(mediaId, kind, content.LongLength, content.LongLength, channelId, (int)metainfo.PieceLength);
+
+        // Скачанное раздаётся дальше: сидируется только то, что реально сохранено (§5.7).
+        if (await GetBlockReasonAsync(cancellationToken).ConfigureAwait(false) is null)
+        {
+            var seed = await _swarm.SeedAsync(metainfo, content, cancellationToken).ConfigureAwait(false);
+            if (seed.Seeded && !string.IsNullOrEmpty(seed.Address))
             {
-                missing.Add(index);
+                // Файл уходит дальше по рою: объявление обновляется, пиры знают адрес.
+                var announced = BuildOffer(metainfo, content, seed.Address!);
+                _announced[mediaId] = announced;
+                await PublishAsync(channelId, announced, cancellationToken).ConfigureAwait(false);
             }
         }
 
-        return missing;
+        return new MediaFetchResult(true, null, content, content.LongLength);
     }
 
-    /// <summary>Запрос недостающих кусков и ожидание их прихода.</summary>
-    /// <remarks>
-    /// Запросы идут окном: в канале держится не больше <see cref="MaxOutstandingPieces"/>
-    /// кусков, поэтому канал не забивается сообщениями, а раздача не теряет скорость
-    /// из-за редкого опроса (§10.1: сидирование в LAN не менее 5 МБ/с).
-    /// </remarks>
-    private async Task RequestMissingAsync(
-        string channelId,
-        MediaOffer offer,
-        List<int> missing,
-        DateTime deadline,
-        CancellationToken cancellationToken)
+    /// <summary>Совпадение файла с подписанным описанием раздачи.</summary>
+    private static bool Matches(byte[] content, string? expectedSha256, TorrentMetainfo metainfo)
     {
-        // Куски, запрошенные и ещё не пришедшие, и время каждого запроса.
-        var requested = new HashSet<int>();
-        var lastRequest = new Dictionary<int, DateTime>();
-        var delay = MinRequestDelay;
-
-        while (DateTime.UtcNow < deadline && missing.Count > 0)
+        if (!string.IsNullOrEmpty(expectedSha256) &&
+            !string.Equals(Hash(content), expectedSha256, StringComparison.Ordinal))
         {
-            await PumpAsync(cancellationToken).ConfigureAwait(false);
-
-            // Пришедшие куски убираются из списка недостающих. Наличие куска
-            // проверяется без чтения данных: опрос идёт много раз (AC-22).
-            var arrived = 0;
-            for (var index = missing.Count - 1; index >= 0; index--)
-            {
-                if (!_cache.HasPiece(offer.MediaId, missing[index]))
-                {
-                    continue;
-                }
-
-                requested.Remove(missing[index]);
-                missing.RemoveAt(index);
-                arrived++;
-            }
-
-            if (missing.Count == 0)
-            {
-                break;
-            }
-
-            // Окно запросов заполняется целиком: за один проход просятся все
-            // свободные слоты. Иначе раздача идёт со скоростью опроса, а не
-            // с пропускной способностью канала (§10.1).
-            var published = 0;
-
-            foreach (var index in missing)
-            {
-                if (requested.Count >= MaxOutstandingPieces)
-                {
-                    break;
-                }
-
-                if (!requested.Add(index))
-                {
-                    continue;
-                }
-
-                lastRequest[index] = DateTime.UtcNow;
-                await PublishRequestAsync(channelId, offer, index, cancellationToken).ConfigureAwait(false);
-                published++;
-            }
-
-            // Места в окне нет: самый давно запрошенный кусок запрашивается
-            // заново — его ответ, скорее всего, потерян или не дошёл (пир ещё
-            // не подключился).
-            if (published == 0)
-            {
-                var oldest = DateTime.MaxValue;
-                var retry = -1;
-
-                foreach (var index in missing)
-                {
-                    if (lastRequest.TryGetValue(index, out var at) && at < oldest)
-                    {
-                        oldest = at;
-                        retry = index;
-                    }
-                }
-
-                if (retry >= 0)
-                {
-                    lastRequest[retry] = DateTime.UtcNow;
-                    await PublishRequestAsync(channelId, offer, retry, cancellationToken).ConfigureAwait(false);
-                }
-            }
-
-            // Пауза между попытками: короткая, пока передача идёт, и длинная,
-            // когда сеть молчит.
-            delay = TransferBackoff.Next(delay, arrived > 0);
-
-            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            return false;
         }
-    }
 
-    /// <summary>Публикация запроса одного куска.</summary>
-    private Task PublishRequestAsync(
-        string channelId,
-        MediaOffer offer,
-        int index,
-        CancellationToken cancellationToken)
-    {
-        // Номер попытки входит в запрос: сообщение gossip отбрасывает повтор
-        // с тем же содержимым, поэтому повторный запрос должен отличаться.
-        // Иначе потерянный кусок уже не удастся докачать (AC-03).
-        var attempt = Interlocked.Increment(ref _requestCounter);
-        return _network.PublishMessageAsync(
-            new SyncMessage(SyncMessageKinds.Media, channelId, BuildRequest(offer.MediaId, index, attempt)),
-            cancellationToken);
+        return PiecesMatch(content, metainfo);
     }
 
     /// <summary>
-    /// Проверка кусков по хешам из медиаинфо (§4.4): несовпавший кусок удаляется
-    /// из кэша, чтобы он был скачан заново (AC-14).
+    /// Сверка кусков файла со слоем кусков из подписанного описания (§4.4).
+    /// Хеш куска — корень поддерева Меркла, как его считает движок (BEP 52).
     /// </summary>
-    private List<int> RemoveBrokenPieces(MediaOffer offer, IReadOnlyList<byte[]> expectedPieces)
+    private static bool PiecesMatch(byte[] content, TorrentMetainfo metainfo)
     {
-        var broken = new List<int>();
-
-        for (var index = 0; index < offer.PieceCount && index < expectedPieces.Count; index++)
+        var file = metainfo.Files.FirstOrDefault();
+        if (file is null || string.IsNullOrEmpty(file.PieceLayer))
         {
-            var piece = _cache.LoadPiece(offer.MediaId, index);
-            if (piece is null)
+            // Слоя нет: целостность подтверждается только общим SHA-256 файла.
+            return true;
+        }
+
+        IReadOnlyList<byte[]> layer;
+        try
+        {
+            layer = MediaPieceHasher.ParseLayer(file.PieceLayer);
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+
+        var pieceLength = (int)metainfo.PieceLength;
+        for (var index = 0; index < layer.Count; index++)
+        {
+            var offset = (long)index * pieceLength;
+            if (offset >= content.Length)
             {
-                continue;
+                return false;
             }
 
-            // Проверка куска по хешу слоя из медиаинфо (корень поддерева Меркла, BEP 52).
-            var expected = Convert.ToHexString(expectedPieces[index]).ToLowerInvariant();
-            var actual = Convert.ToHexString(MediaPieceHasher.ComputeChunkHash(piece, offer.PieceLength)).ToLowerInvariant();
-            if (!string.Equals(actual, expected, StringComparison.Ordinal))
+            var length = (int)Math.Min(pieceLength, content.Length - offset);
+            var chunk = content.AsSpan((int)offset, length).ToArray();
+            if (!CryptographicOperations.FixedTimeEquals(MediaPieceHasher.ComputeChunkHash(chunk, pieceLength), layer[index]))
             {
-                _cache.RemovePiece(offer.MediaId, index);
-                broken.Add(index);
+                return false;
             }
         }
 
-        return broken;
-    }
-
-    /// <summary>Сборка файла из кусков кэша; null — кусок пропал.</summary>
-    private byte[]? Assemble(MediaOffer offer)
-    {
-        var buffer = new MemoryStream();
-        for (var index = 0; index < offer.PieceCount; index++)
-        {
-            var piece = _cache.LoadPiece(offer.MediaId, index);
-            if (piece is null)
-            {
-                return null;
-            }
-
-            buffer.Write(piece);
-        }
-
-        return buffer.ToArray();
-    }
-
-    /// <summary>Удаление всех кусков раздачи: файл скачивается начино (AC-14).</summary>
-    private void RemoveAllPieces(MediaOffer offer)
-    {
-        for (var index = 0; index < offer.PieceCount; index++)
-        {
-            _cache.RemovePiece(offer.MediaId, index);
-        }
+        return true;
     }
 
     /// <summary>
-    /// Обслуживание входящих сообщений раздачи: отдача запрошенных кусков и приём кусков.
+    /// Обработка одного сообщения раздачи: объявление превращается в адрес пира роя,
+    /// а на запрос читателя узел отвечает адресом своей раздачи.
     /// </summary>
-    public async Task<int> PumpAsync(CancellationToken cancellationToken = default)
+    /// <returns>true — сообщение принято.</returns>
+    public Task<bool> HandleMessageAsync(SyncMessage message, CancellationToken cancellationToken = default)
     {
-        var served = 0;
-
-        foreach (var message in await _network.ReceiveMessagesAsync(cancellationToken).ConfigureAwait(false))
-        {
-            if (!string.Equals(message.Kind, SyncMessageKinds.Media, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (await HandleMessageAsync(message, cancellationToken).ConfigureAwait(false))
-            {
-                served++;
-            }
-        }
-
-        return served;
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Handle(message));
     }
 
     /// <summary>
-    /// Обработка одного сообщения раздачи: запрошенный кусок отдаётся пиру, пришедший кусок
-    /// проверяется и кладётся в кэш. Сообщения раздачи забирает и цикл синхронизации —
-    /// общая очередь сообщений одна, и разбор по видам не должен терять куски (AC-03).
+    /// Сообщение раздачи из подписки: адрес пира уходит в рой, а на запрос читателя
+    /// узел отвечает своей раздачей (§4.2).
     /// </summary>
-    /// <returns>true — кусок отдан пиру.</returns>
-    public async Task<bool> HandleMessageAsync(SyncMessage message, CancellationToken cancellationToken = default)
+    private void OnMediaMessage(SyncMessage message)
+    {
+        try
+        {
+            Handle(message);
+        }
+        catch (Exception)
+        {
+            // Ошибка разбора объявления не должна ронять приём сообщений.
+        }
+    }
+
+    /// <summary>Разбор сообщения раздачи: объявление или запрос объявления.</summary>
+    private bool Handle(SyncMessage message)
+    {
+        var action = message.Payload["action"]?.GetValue<string>() ?? string.Empty;
+        if (string.Equals(action, MediaMessageKinds.Need, StringComparison.Ordinal))
+        {
+            AnswerNeed(message);
+            return true;
+        }
+
+        return ApplyOffer(message);
+    }
+
+    /// <summary>
+    /// Ответ на запрос объявления: читатель узнаёт адрес пира нашей раздачи.
+    /// Отвечаем только по тем раздачам, что действительно идут из роя: вытесненный
+    /// из кэша файл адрес не объявляет (MD-05).
+    /// </summary>
+    private void AnswerNeed(SyncMessage message)
+    {
+        var need = MediaNeed.FromJson(message.Payload);
+        if (need is null || string.IsNullOrEmpty(message.Channel))
+        {
+            return;
+        }
+
+        if (!_announced.TryGetValue(need.Infohash, out var offer) || !_swarm.IsSeeding(need.Infohash))
+        {
+            return;
+        }
+
+        _ = PublishAsync(message.Channel, offer, CancellationToken.None);
+    }
+
+    /// <summary>Объявление раздачи: адрес пира, у которого берётся файл (§8.5, шаг 3).</summary>
+    private bool ApplyOffer(SyncMessage message)
     {
         if (!string.Equals(message.Kind, SyncMessageKinds.Media, StringComparison.Ordinal))
         {
@@ -497,83 +394,102 @@ public sealed class MediaExchange
         }
 
         var action = message.Payload["action"]?.GetValue<string>() ?? string.Empty;
-
-        if (string.Equals(action, MediaMessageKinds.Request, StringComparison.Ordinal))
+        if (!string.Equals(action, MediaMessageKinds.Offer, StringComparison.Ordinal))
         {
-            // Кусок не отдаётся, когда передачи приостановлены (MD-06).
-            if (await GetBlockReasonAsync(cancellationToken).ConfigureAwait(false) is not null)
-            {
-                return false;
-            }
-
-            var mediaId = message.Payload["mediaId"]?.GetValue<string>() ?? string.Empty;
-            var index = message.Payload["index"]?.GetValue<int>() ?? -1;
-            var piece = _cache.LoadPiece(mediaId, index);
-            if (piece is null)
-            {
-                return false;
-            }
-
-            _cache.AddUploaded(mediaId, piece.Length);
-
-            var response = new MediaPieceMessage(mediaId, index, Hash(piece), piece);
-            var body = response.ToJson();
-            body["action"] = MediaMessageKinds.Piece;
-
-            // Номер попытки переносится в ответ: повторный ответ на тот же
-            // запрос должен отличаться, иначе gossip его отбросит (AC-03).
-            if (message.Payload["attempt"] is JsonValue attempt &&
-                attempt.TryGetValue<int>(out var attemptValue))
-            {
-                body["attempt"] = attemptValue;
-            }
-
-            await _network.PublishMessageAsync(
-                new SyncMessage(SyncMessageKinds.Media, message.Channel, body),
-                cancellationToken).ConfigureAwait(false);
-            return true;
+            return false;
         }
 
-        if (string.Equals(action, MediaMessageKinds.Piece, StringComparison.Ordinal))
+        var offer = MediaOffer.FromJson(message.Payload);
+        if (offer is null || string.IsNullOrEmpty(offer.Infohash) || string.IsNullOrEmpty(offer.SwarmAddress))
         {
-            var piece = MediaPieceMessage.FromJson(message.Payload);
-            if (piece is null)
-            {
-                return false;
-            }
-
-            // Куски с чужим хешем не сохраняются: файл не будет собран из них.
-            var expected = Convert.ToHexString(SHA256.HashData(piece.Data)).ToLowerInvariant();
-            if (!string.Equals(expected, piece.Sha256, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            _cache.SavePiece(piece.MediaId, piece.Index, piece.Data);
-            _cache.AddReceived(piece.MediaId, piece.Data.Length);
+            return false;
         }
 
-        return false;
+        _swarm.AddPeer(offer.Infohash, offer.SwarmAddress!);
+        return true;
     }
 
-    private static JsonObject BuildOffer(MediaOffer offer)
+    /// <summary>
+    /// Ожидание объявления раздачи: пир приходит из сети libp2p, и без него
+    /// файла взять неоткуда (§8.5, шаг 3). Объявление могло не дойти — сеть
+    /// топика в этот момент ещё не собралась, поэтому узел повторяет запрос
+    /// и получает адрес пира в ответе автора раздачи (§4.2).
+    /// </summary>
+    private async Task WaitForPeerAsync(string channelId, string infohash, CancellationToken cancellationToken)
+    {
+        var deadline = DateTime.UtcNow + PeerWaitTimeout;
+        var nextRequest = DateTime.MinValue;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            if (_swarm.HasPeer(infohash))
+            {
+                return;
+            }
+
+            if (DateTime.UtcNow >= nextRequest)
+            {
+                nextRequest = DateTime.UtcNow + PeerRequestInterval;
+                await RequestOfferAsync(channelId, infohash, cancellationToken).ConfigureAwait(false);
+            }
+
+            await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Запрос объявления раздачи: автору пира нужен инфохэш файла.</summary>
+    private async Task RequestOfferAsync(string channelId, string infohash, CancellationToken cancellationToken)
+    {
+        var body = new MediaNeed(infohash).ToJson();
+        body["action"] = MediaMessageKinds.Need;
+
+        await _network.PublishMessageAsync(
+            new SyncMessage(SyncMessageKinds.Media, channelId, body),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Объявление раздачи уходит в сеть libp2p (§4.2).</summary>
+    private async Task PublishAsync(string channelId, MediaOffer offer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _network.PublishMessageAsync(
+                new SyncMessage(SyncMessageKinds.Media, channelId, OfferPayload(offer)),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Сеть недоступна: файл остаётся в раздаче, объявление уйдёт позже.
+        }
+    }
+
+    /// <summary>Тело сообщения объявления раздачи.</summary>
+    private static JsonObject OfferPayload(MediaOffer offer)
     {
         var body = offer.ToJson();
         body["action"] = MediaMessageKinds.Offer;
         return body;
     }
 
-    private static JsonObject BuildRequest(string mediaId, int index, int attempt) => new()
+    /// <summary>Объявление раздачи собирается из описания и принятого файла (AC-03).</summary>
+    private static MediaOffer BuildOffer(TorrentMetainfo metainfo, byte[] content, string swarmAddress)
     {
-        ["action"] = MediaMessageKinds.Request,
-        ["mediaId"] = mediaId,
-        ["index"] = index,
-        ["attempt"] = attempt,
-    };
+        var pieceLength = (int)metainfo.PieceLength;
+        var pieceCount = content.Length == 0 ? 0 : (content.Length + pieceLength - 1) / pieceLength;
+
+        return new MediaOffer(
+            metainfo.Infohash,
+            metainfo.Infohash,
+            Hash(content),
+            content.LongLength,
+            pieceLength,
+            pieceCount,
+            swarmAddress);
+    }
 
     private static string Hash(byte[] data)
         => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
 }
 
-/// <summary>Результат получения медиаобъекта по P2P.</summary>
+/// <summary>Результат получения медиаобъекта из роя.</summary>
 public sealed record MediaFetchResult(bool Received, string? Error, byte[]? Content, long Size);

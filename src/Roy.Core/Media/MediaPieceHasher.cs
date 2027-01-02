@@ -137,6 +137,41 @@ public static class MediaPieceHasher
     public static (IReadOnlyList<byte[]> Pieces, byte[] Root) ComputeFile(ReadOnlySpan<byte> data, int pieceLength)
         => (ComputePieceLayer(data, pieceLength), ComputeFileRoot(data));
 
+    /// <summary>
+    /// Слой кусков из описания раздачи: base64, по 32 байта на хеш.
+    /// Разбор подписанного описания — до проверки принятого файла (FE-02, §4.4).
+    /// </summary>
+    public static IReadOnlyList<byte[]> ParseLayer(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return [];
+        }
+
+        byte[] blob;
+        try
+        {
+            blob = Convert.FromBase64String(value);
+        }
+        catch (FormatException)
+        {
+            throw new InvalidDataException("Слой кусков в описании раздачи неверен.");
+        }
+
+        if (blob.Length % 32 != 0)
+        {
+            throw new InvalidDataException("Слой кусков в описании раздачи неверен.");
+        }
+
+        var result = new List<byte[]>();
+        for (var offset = 0; offset < blob.Length; offset += 32)
+        {
+            result.Add(blob.AsSpan(offset, 32).ToArray());
+        }
+
+        return result;
+    }
+
     /// <summary>Проверка «piece length»: степень двойки и не меньше 16 КиБ (BEP 52).</summary>
     public static void ValidatePieceLength(int pieceLength)
     {

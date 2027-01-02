@@ -363,7 +363,7 @@ public sealed partial class ChannelViewModel : ViewModelBase
         long freed = 0;
         if (DeleteFilesOnBlock)
         {
-            freed = _policy.RemoveChannelFiles(ChannelId);
+            freed = await _policy.RemoveChannelFilesAsync(ChannelId).ConfigureAwait(true);
         }
 
         await _blocks.RunAsync(BlockKinds.Channel, ChannelId).ConfigureAwait(true);

@@ -152,7 +152,7 @@ public sealed class MediaQuotaTests : IDisposable
     {
         var cache = new FileMediaCache(Path.Combine(_root, "cache"));
 
-        cache.SavePiece("video-1", 0, new byte[1024]);
+        cache.SaveFile("video-1", new byte[1024]);
         cache.Track("video-1", MediaKind.Video, 1024, 1024);
 
         Assert.Equal(1024, cache.UsedBytes);

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Roy.Application.UseCases;
 using Roy.Core.Media;
+using Roy.Infrastructure.Media;
 using Roy.Infrastructure.Storage;
 using Roy.Infrastructure.Sync;
 using Roy.Platform.Desktop;
@@ -21,17 +22,17 @@ internal static class QuotaCheckHost
     /// <summary>Канал проверки: раздача медиа идёт по нему.</summary>
     private const string Channel = "chan:quota-check";
 
-    /// <summary>Фото, переживающее вытеснение.</summary>
-    private const string PhotoId = "quota-photo";
+    /// <summary>Имя фото, переживающего вытеснение: идентификатором раздачи будет инфохэш.</summary>
+    private const string PhotoName = "quota-photo.webp";
 
-    /// <summary>Ролик, который должен быть вытеснен первым.</summary>
-    private const string VideoId = "quota-video";
+    /// <summary>Имя ролика, который должен быть вытеснен первым.</summary>
+    private const string VideoName = "quota-video.webm";
 
-    /// <summary>Файл, переполняющий кэш раздающего.</summary>
-    private const string OverflowId = "quota-overflow";
+    /// <summary>Имя файла, переполняющего кэш раздающего.</summary>
+    private const string OverflowName = "quota-overflow.webp";
 
-    /// <summary>Старый файл на устройстве читателя: неактивный, вытесняется первым.</summary>
-    private const string OldId = "quota-old";
+    /// <summary>Имя старого файла на устройстве читателя: неактивный, вытесняется первым.</summary>
+    private const string OldName = "quota-old.webp";
 
     public static async Task<int> RunAsync(QuotaOptions options, CancellationToken cancellationToken = default)
     {
@@ -64,14 +65,19 @@ internal static class QuotaCheckHost
         using var storeB = new LiteDbLocalStore(Path.Combine(options.DataDirectory, "b.db"));
 
         var storage = new DesktopDeviceStorage(options.DataDirectory);
-        var policyA = new MediaPolicyEngine(cacheA, storeA, storage, new DesktopNetworkConditions(), new DesktopPowerConditions());
-        var policyB = new MediaPolicyEngine(cacheB, storeB, storage, new DesktopNetworkConditions(), new DesktopPowerConditions());
+
+        // Два роя раздачи: узлы проверки не должны мешать друг другу (§4.2).
+        using var swarmA = new MonoTorrentSwarm(Path.Combine(options.DataDirectory, "swarm-a"), "127.0.0.1");
+        using var swarmB = new MonoTorrentSwarm(Path.Combine(options.DataDirectory, "swarm-b"), "127.0.0.1");
+
+        var policyA = new MediaPolicyEngine(cacheA, storeA, storage, new DesktopNetworkConditions(), new DesktopPowerConditions(), swarmA);
+        var policyB = new MediaPolicyEngine(cacheB, storeB, storage, new DesktopNetworkConditions(), new DesktopPowerConditions(), swarmB);
 
         await ConfigureAsync(policyA, options.LimitBytes, cancellationToken).ConfigureAwait(false);
         await ConfigureAsync(policyB, options.LimitBytes, cancellationToken).ConfigureAwait(false);
 
-        var mediaA = new MediaExchange(cacheA, transportA, policyA);
-        var mediaB = new MediaExchange(cacheB, transportB, policyB);
+        var mediaA = new MediaExchange(cacheA, transportA, swarmA, policyA);
+        var mediaB = new MediaExchange(cacheB, transportB, swarmB, policyB);
 
         // Размеры файлов — от лимита: фото 30 %, ролик 70 %, переполнение 20 %.
         var limit = options.LimitBytes;
@@ -80,59 +86,69 @@ internal static class QuotaCheckHost
         var overflowSize = Scale(limit, 0.20);
         var oldSize = Scale(limit, 0.20);
 
+        // Содержимое файлов проверки и описания их раздачи: идентификатором
+        // записи в кэше становится инфохэш (§4.2).
+        var photoContent = Filler(photoSize, 7);
+        var videoContent = Filler(videoSize, 13);
+        var overflowContent = Filler(overflowSize, 29);
+        var oldContent = Filler(oldSize, 31);
+
+        var photoMetainfo = MediaShareDescription.Describe(photoContent, PhotoName);
+        var videoMetainfo = MediaShareDescription.Describe(videoContent, VideoName);
+        var overflowMetainfo = MediaShareDescription.Describe(overflowContent, OverflowName);
+        var oldMetainfo = MediaShareDescription.Describe(oldContent, OldName);
+
+        var photoId = photoMetainfo.Infohash;
+        var videoId = videoMetainfo.Infohash;
+        var overflowId = overflowMetainfo.Infohash;
+        var oldId = oldMetainfo.Infohash;
+
         // 1. Раздающий публикует фото и ролик: оба помещаются в лимит.
         var photoOffer = await mediaA.ShareAsync(
             Channel,
-            PhotoId,
-            Filler(photoSize, 7),
-            MediaLimits.DefaultPieceLength,
+            photoMetainfo,
+            photoContent,
             cancellationToken,
             MediaKind.Photo).ConfigureAwait(false);
 
         var videoOffer = await mediaA.ShareAsync(
             Channel,
-            VideoId,
-            Filler(videoSize, 13),
-            MediaLimits.DefaultPieceLength,
+            videoMetainfo,
+            videoContent,
             cancellationToken,
             MediaKind.Video).ConfigureAwait(false);
 
         report.SeederUsedBefore = cacheA.UsedBytes;
 
         // 2. Пользователь смотрит фото: активный просмотр не вытесняется (MD-05).
-        cacheA.SetActive(PhotoId, true);
+        cacheA.SetActive(photoId, true);
 
         // 3. Публикуется ещё одно фото — кэш переполняется, ролик вытесняется.
         await mediaA.ShareAsync(
             Channel,
-            OverflowId,
-            Filler(overflowSize, 29),
-            MediaLimits.DefaultPieceLength,
+            overflowMetainfo,
+            overflowContent,
             cancellationToken,
             MediaKind.Photo).ConfigureAwait(false);
 
         report.SeederUsedAfter = cacheA.UsedBytes;
-        report.VideoEvictedFirst = cacheA.LoadPiece(VideoId, 0) is null;
-        report.ActivePhotoSurvived = cacheA.LoadPiece(PhotoId, 0) is not null;
-        report.OverflowPhotoSaved = cacheA.LoadPiece(OverflowId, 0) is not null;
+        report.VideoEvictedFirst = cacheA.FilePath(videoId) is null;
+        report.ActivePhotoSurvived = cacheA.FilePath(photoId) is not null;
+        report.OverflowPhotoSaved = cacheA.FilePath(overflowId) is not null;
 
         // 4. На устройстве читателя лежит старый неактивный файл.
         await mediaB.ShareAsync(
             Channel,
-            OldId,
-            Filler(oldSize, 31),
-            MediaLimits.DefaultPieceLength,
+            oldMetainfo,
+            oldContent,
             cancellationToken,
             MediaKind.Photo).ConfigureAwait(false);
 
         // 5. Читатель скачивает пережившее вытеснение фото. Пока загрузка идёт,
         // кэш читателя переполняется: старый неактивный файл вытесняется,
         // а активная загрузка — нет (MD-05).
-        using var pumping = new CancellationTokenSource();
-        var serving = PumpAsync(mediaA, pumping.Token);
-
-        var fetch = mediaB.FetchAsync(Channel, photoOffer, [], cancellationToken);
-        var started = await WaitForActiveAsync(cacheB, PhotoId, fetch, cancellationToken).ConfigureAwait(false);
+        var fetch = mediaB.FetchAsync(Channel, photoMetainfo, photoOffer.Sha256, cancellationToken);
+        var started = await WaitForActiveAsync(cacheB, photoId, fetch, cancellationToken).ConfigureAwait(false);
         report.ActiveDownloadStarted = started;
 
         if (started)
@@ -142,8 +158,11 @@ internal static class QuotaCheckHost
             var overflow = await policyB.ApplyQuotaAsync(incoming, cancellationToken).ConfigureAwait(false);
 
             report.ReaderEvicted = string.Join(", ", overflow.Evicted);
-            report.OldFileEvicted = overflow.Evicted.Contains(OldId, StringComparer.Ordinal);
-            report.ActiveDownloadSurvived = cacheB.LoadPiece(PhotoId, 0) is not null;
+            report.OldFileEvicted = overflow.Evicted.Contains(oldId, StringComparer.Ordinal);
+
+            // Запись активной загрузки не вытесняется: сам файл попадает в кэш
+            // после проверки, поэтому проверяется запись, а не файл (MD-05).
+            report.ActiveDownloadSurvived = cacheB.ListEntries().Any(entry => entry.MediaId == photoId);
         }
 
         MediaFetchResult fetched;
@@ -157,8 +176,6 @@ internal static class QuotaCheckHost
             fetched = new MediaFetchResult(false, "Таймаут", null, 0);
         }
 
-        pumping.Cancel();
-        await serving.ConfigureAwait(false);
 
         report.PhotoFetched = fetched.Received;
         report.PhotoBytes = fetched.Size;
@@ -166,7 +183,7 @@ internal static class QuotaCheckHost
         report.PhotoSha256Expected = photoOffer.Sha256;
 
         // 6. Вытесненный файл больше не раздаётся: пир не может его скачать.
-        report.EvictedServed = await TryFetchAsync(mediaA, mediaB, Channel, videoOffer, options.EvictedWaitMs, cancellationToken).ConfigureAwait(false);
+        report.EvictedServed = await TryFetchAsync(mediaB, Channel, videoMetainfo, videoOffer.Sha256, options.EvictedWaitMs, cancellationToken).ConfigureAwait(false);
 
         // 7. Итог по квоте и резерву свободного места (§5.7).
         report.SeederUsed = cacheA.UsedBytes;
@@ -221,7 +238,7 @@ internal static class QuotaCheckHost
     /// </summary>
     private static void Reset(string root)
     {
-        foreach (var name in new[] { "cache-a", "cache-b" })
+        foreach (var name in new[] { "cache-a", "cache-b", "swarm-a", "swarm-b" })
         {
             var path = Path.Combine(root, name);
             if (Directory.Exists(path))
@@ -248,26 +265,11 @@ internal static class QuotaCheckHost
         await policy.SetLimitAsync(limit, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Отдача кусков пиру, пока идёт приём.</summary>
-    private static async Task PumpAsync(MediaExchange exchange, CancellationToken cancellationToken)
-    {
-        try
-        {
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                await exchange.PumpAsync(cancellationToken).ConfigureAwait(false);
-                await Task.Delay(20, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Отдача остановлена: сценарий проверки закончен.
-        }
-    }
 
     /// <summary>
-    /// Ждёт первые куски активной загрузки: с этого момента запись защищена
-    /// от вытеснения (MD-05).
+    /// Ждёт, пока загрузка встанет в активные: с этого момента запись защищена
+    /// от вытеснения (MD-05). Байты принятого файла считает рой, а в кэш файл
+    /// попадает после проверки, поэтому признак активности надёжнее объёма.
     /// </summary>
     private static async Task<bool> WaitForActiveAsync(
         FileMediaCache cache,
@@ -280,7 +282,7 @@ internal static class QuotaCheckHost
         while (DateTime.UtcNow < deadline && !fetch.IsCompleted)
         {
             var entry = cache.ListEntries().FirstOrDefault(item => item.MediaId == mediaId);
-            if (entry is not null && entry.BytesReceived > 0)
+            if (entry is not null && entry.Active)
             {
                 return true;
             }
@@ -296,28 +298,17 @@ internal static class QuotaCheckHost
     /// вернулось false — значит файл не отдаётся.
     /// </summary>
     private static async Task<bool> TryFetchAsync(
-        MediaExchange seeder,
         MediaExchange reader,
         string channel,
-        MediaOffer offer,
+        TorrentMetainfo metainfo,
+        string sha256,
         int timeoutMs,
         CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(timeoutMs);
 
-        var fetch = reader.FetchAsync(channel, offer, [], timeout.Token);
-
-        while (!fetch.IsCompleted && !timeout.IsCancellationRequested)
-        {
-            await seeder.PumpAsync(cancellationToken).ConfigureAwait(false);
-            await Task.Delay(20, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (!fetch.IsCompleted)
-        {
-            return false;
-        }
+        var fetch = reader.FetchAsync(channel, metainfo, sha256, timeout.Token);
 
         try
         {

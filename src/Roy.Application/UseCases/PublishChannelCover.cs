@@ -117,9 +117,8 @@ public sealed class PublishChannelCover
         {
             await _exchange.ShareAsync(
                 identity.ChannelId,
-                metainfo.Infohash,
+                metainfo,
                 converted.Photo,
-                (int)metainfo.PieceLength,
                 cancellationToken,
                 MediaKind.Photo).ConfigureAwait(false);
         }

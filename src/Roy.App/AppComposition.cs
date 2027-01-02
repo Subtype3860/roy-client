@@ -67,16 +67,23 @@ public static class AppComposition
         var mediaConverter = new SkiaMediaPipeline();
         var mediaCache = new FileMediaCache(paths.CacheDirectory, clock);
 
+        // Рой раздачи BitTorrent v2: байты идут между пирами, а libp2p-топик несёт
+        // только объявление раздачи с адресом пира (§4.2).
+        var swarm = new MonoTorrentSwarm(
+            Path.Combine(paths.RootDirectory, "swarm"),
+            Roy.Ui.StartupOptions.AdvertisedHost ?? AdvertisedHost());
+
         // Политика хранилища: лимит кэша, вытеснение и переключатели передач (MD-04…MD-06).
         var mediaPolicy = new MediaPolicyEngine(
             mediaCache,
             store,
             services.Storage,
             services.Network,
-            services.Power);
+            services.Power,
+            swarm);
 
         // Раздача медиа по P2P: куски у пиров, файл проверяется и попадает в кэш (§5.7, §8.5).
-        var mediaExchange = new MediaExchange(mediaCache, transport, mediaPolicy);
+        var mediaExchange = new MediaExchange(mediaCache, transport, swarm, mediaPolicy);
 
         // Правка кадра фотографии: кадрирование, поворот и масштаб (ME-01…ME-05).
         var photoEditor = new SkiaPhotoEditor();
@@ -274,7 +281,6 @@ public static class AppComposition
             directMessaging,
             services.Tray,
             backgroundStatus,
-            mediaExchange,
             demoCoverImage: () => DemoImageFactory.CreateSamplePng(1200, 400),
             demoVideo: () => DemoVideoFactory.CreateSampleWebm(640, 360, 60));
 

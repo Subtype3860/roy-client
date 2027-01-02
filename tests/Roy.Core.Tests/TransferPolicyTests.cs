@@ -52,7 +52,7 @@ public sealed class TransferPolicyTests : IDisposable
     public async Task Файл_не_скачивается_на_тарифицируемой_сети()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (policy, network, exchange, cache) = await CreateAsync(unmetered: false, onAcPower: true, ct);
+        var (policy, network, exchange, cache, _) = await CreateAsync(unmetered: false, onAcPower: true, ct);
 
         await policy.SetUnmeteredOnlyAsync(true, ct);
 
@@ -72,39 +72,36 @@ public sealed class TransferPolicyTests : IDisposable
     public async Task Раздача_не_объявляется_при_приостановленных_передачах()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (policy, network, exchange, _) = await CreateAsync(unmetered: true, onAcPower: false, ct);
+        var (policy, network, exchange, _, swarm) = await CreateAsync(unmetered: true, onAcPower: false, ct);
 
         await policy.SetSeedOnChargingAsync(true, ct);
 
-        await exchange.ShareAsync("chan:test", "media-1", [1, 2, 3, 4], 16 * 1024, ct);
+        var content = new byte[] { 1, 2, 3, 4 };
+        var metainfo = MediaShareDescription.Describe(content, "media-1");
 
-        // Файл сохранён локально, но в сеть он не объявлен.
+        await exchange.ShareAsync("chan:test", metainfo, content, ct);
+
+        // Файл сохранён локально, но в раздачу не встал и в сеть не объявлен.
+        Assert.Equal(0, swarm.Seeds);
         Assert.DoesNotContain(network.Published, message => message.Kind == SyncMessageKinds.Media);
     }
 
     [Fact]
-    public async Task Кусок_не_отдаётся_при_приостановленных_передачах()
+    public async Task Файл_не_встаёт_в_раздачу_при_приостановленных_передачах()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (policy, network, exchange, cache) = await CreateAsync(unmetered: false, onAcPower: true, ct);
+        var (policy, network, exchange, cache, swarm) = await CreateAsync(unmetered: false, onAcPower: true, ct);
 
         await policy.SetUnmeteredOnlyAsync(true, ct);
 
-        cache.SavePiece("media-1", 0, [9, 8, 7]);
+        var content = new byte[] { 9, 8, 7 };
+        var metainfo = MediaShareDescription.Describe(content, "media-1");
 
-        network.Deliver(new SyncMessage(
-            SyncMessageKinds.Media,
-            "chan:test",
-            new JsonObject
-            {
-                ["action"] = MediaMessageKinds.Request,
-                ["mediaId"] = "media-1",
-                ["index"] = 0,
-            }));
+        await exchange.ShareAsync("chan:test", metainfo, content, ct);
 
-        var served = await exchange.PumpAsync(ct);
-
-        Assert.Equal(0, served);
+        // Файл лежит в кэше, но пиры о нём не узнают: ни раздачи, ни объявления.
+        Assert.Equal(0, swarm.Seeds);
+        Assert.NotNull(cache.FilePath(metainfo.Infohash));
         Assert.DoesNotContain(network.Published, message => message.Kind == SyncMessageKinds.Media);
     }
 
@@ -112,23 +109,27 @@ public sealed class TransferPolicyTests : IDisposable
     public async Task Передачи_идут_когда_условия_разрешают()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (policy, network, exchange, cache) = await CreateAsync(unmetered: true, onAcPower: true, ct);
+        var (policy, network, exchange, cache, swarm) = await CreateAsync(unmetered: true, onAcPower: true, ct);
 
         await policy.SetUnmeteredOnlyAsync(true, ct);
         await policy.SetSeedOnChargingAsync(true, ct);
 
-        await exchange.ShareAsync("chan:test", "media-1", [1, 2, 3, 4], 16 * 1024, ct);
+        var content = new byte[] { 1, 2, 3, 4 };
+        var metainfo = MediaShareDescription.Describe(content, "media-1");
+
+        await exchange.ShareAsync("chan:test", metainfo, content, ct);
 
         // Раздача объявлена в сети: файл доступен пирам.
+        Assert.Equal(1, swarm.Seeds);
         Assert.Contains(network.Published, message => message.Kind == SyncMessageKinds.Media);
-        Assert.NotNull(cache.FilePath("media-1"));
+        Assert.NotNull(cache.FilePath(metainfo.Infohash));
     }
 
     [Fact]
     public async Task Автозагрузка_выключена_значит_файл_не_качается_в_фоне()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (policy, network, exchange, cache) = await CreateAsync(unmetered: true, onAcPower: true, ct);
+        var (policy, network, exchange, cache, _) = await CreateAsync(unmetered: true, onAcPower: true, ct);
 
         await policy.SetAutoDownloadAsync(false, ct);
 
@@ -145,23 +146,25 @@ public sealed class TransferPolicyTests : IDisposable
     }
 
     /// <summary>Хранилище, кэш, политика и обмен медиа с записывающей сетью.</summary>
-    private async Task<(MediaPolicyEngine Policy, RecordingNetwork Network, MediaExchange Exchange, FileMediaCache Cache)>
+    private async Task<(MediaPolicyEngine Policy, RecordingNetwork Network, MediaExchange Exchange, FileMediaCache Cache, FakeTorrentSwarm Swarm)>
         CreateAsync(bool unmetered, bool onAcPower, CancellationToken cancellationToken)
     {
         var store = NewStore("main.db");
         var cache = new FileMediaCache(Path.Combine(_root, "cache"), new SystemClock());
+        var swarm = new FakeTorrentSwarm();
         var policy = new MediaPolicyEngine(
             cache,
             store,
             new FakeStorage(),
             new FakeNetwork(unmetered),
-            new FakePower(onAcPower));
+            new FakePower(onAcPower),
+            swarm);
 
         var network = new RecordingNetwork();
-        var exchange = new MediaExchange(cache, network, policy);
+        var exchange = new MediaExchange(cache, network, swarm, policy);
 
         await Task.CompletedTask;
-        return (policy, network, exchange, cache);
+        return (policy, network, exchange, cache, swarm);
     }
 
     /// <summary>Хранилище устройства: отдельный файл базы на каждое устройство.</summary>

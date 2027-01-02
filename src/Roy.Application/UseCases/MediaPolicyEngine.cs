@@ -36,6 +36,9 @@ public sealed class MediaPolicyEngine
     private readonly INetworkConditions _network;
     private readonly IPowerConditions _power;
 
+    /// <summary>Рой раздачи: вытесненный файл перестаёт сидироваться (§5.7, MD-05).</summary>
+    private readonly ITorrentSwarm? _swarm;
+
     private StorageSettings? _settings;
 
     public MediaPolicyEngine(
@@ -43,13 +46,15 @@ public sealed class MediaPolicyEngine
         ILocalStore store,
         IDeviceStorage storage,
         INetworkConditions network,
-        IPowerConditions power)
+        IPowerConditions power,
+        ITorrentSwarm? swarm = null)
     {
         _cache = cache;
         _store = store;
         _storage = storage;
         _network = network;
         _power = power;
+        _swarm = swarm;
     }
 
     /// <summary>Текущие настройки хранилища; при первом обращении читаются из базы.</summary>
@@ -148,6 +153,13 @@ public sealed class MediaPolicyEngine
             if (_cache.Remove(victim.MediaId))
             {
                 evicted.Add(victim.MediaId);
+
+                // Раздача вытесненного файла прекращается: сидируется только то,
+                // что реально сохранено (§5.7, MD-05).
+                if (_swarm is not null)
+                {
+                    await _swarm.ReleaseAsync(victim.MediaId, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
 
@@ -165,8 +177,25 @@ public sealed class MediaPolicyEngine
     /// Удаляет все скачанные файлы канала: раздача прекращается, место освобождается
     /// (MD-12, AC-11). Возвращает освобождённый объём.
     /// </summary>
-    public long RemoveChannelFiles(string channelId)
-        => _cache.RemoveChannel(channelId);
+    public async Task<long> RemoveChannelFilesAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        var entries = _cache.ListEntries()
+            .Where(entry => string.Equals(entry.ChannelId, channelId, StringComparison.Ordinal))
+            .ToList();
+
+        var freed = _cache.RemoveChannel(channelId);
+
+        // Раздача файлов канала прекращается вместе с их удалением (MD-12).
+        if (_swarm is not null)
+        {
+            foreach (var entry in entries)
+            {
+                await _swarm.ReleaseAsync(entry.MediaId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return freed;
+    }
 
     /// <summary>
     /// Разрешена ли передача по текущим условиям сети и питания (MD-06).

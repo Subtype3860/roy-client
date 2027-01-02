@@ -9,9 +9,8 @@ using Roy.Platform.Abstractions;
 namespace Roy.Core.Tests;
 
 /// <summary>
-/// Хранение медиа в кэше (§5.7, MD-05): собранный файл заменяет куски
-/// раздачи, поэтому занятое место считается один раз, а кусок для пира
-/// вырезается из файла.
+/// Хранение медиа в кэше (§5.7, MD-05): в кэше лежит собранный проверенный файл,
+/// а куски раздачи хранит рой BitTorrent. Занятое место считается один раз.
 /// </summary>
 public sealed class MediaCacheStorageTests : IDisposable
 {
@@ -35,52 +34,37 @@ public sealed class MediaCacheStorageTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var cache = new FileMediaCache(Path.Combine(_root, "cache"));
-        var exchange = new MediaExchange(cache, new FakeTransport());
+        var exchange = new MediaExchange(cache, new FakeTransport(), new FakeTorrentSwarm());
         var content = BuildContent(200_000);
+        var metainfo = MediaShareDescription.Describe(content, "media-1.webp", PieceLength);
 
-        var offer = await exchange.ShareAsync("chan:test", "media-1", content, PieceLength, ct);
+        var offer = await exchange.ShareAsync("chan:test", metainfo, content, ct);
 
         // Занятое место — размер файла, а не файла вместе с кусками (MD-05).
         Assert.Equal(content.Length, cache.UsedBytes);
         Assert.Equal(content.Length, offer.Size);
 
-        // Отдельных кусков на диске нет: файл заменяет их.
-        Assert.False(Directory.Exists(Path.Combine(_root, "cache", "media", "media-1", "pieces")));
+        // Отдельных кусков на диске нет: файл хранится целиком.
+        Assert.False(Directory.Exists(Path.Combine(_root, "cache", "media", metainfo.Infohash, "pieces")));
 
-        // Кусок для пира вырезается из файла: раздача продолжается.
-        Assert.Equal(content.AsSpan(0, PieceLength).ToArray(), cache.LoadPiece("media-1", 0));
-
-        var last = (content.Length - 1) / PieceLength;
-        Assert.Equal(
-            content.AsSpan(last * PieceLength).ToArray(),
-            cache.LoadPiece("media-1", last));
+        // Файл в кэше цел и совпадает с раздачей.
+        Assert.Equal(content, cache.LoadFile(metainfo.Infohash));
     }
 
     [Fact]
-    public void Кусок_вырезается_из_собранного_файла()
+    public void Удалённый_файл_освобождает_место()
     {
-        var cache = new FileMediaCache(Path.Combine(_root, "cache-slice"));
-        cache.SaveFile("media-2", BuildContent(1000));
-        cache.Track("media-2", MediaKind.Photo, 1000, 1000, "chan:test", 400);
-
-        Assert.Equal(400, cache.LoadPiece("media-2", 0)!.Length);
-        Assert.Equal(400, cache.LoadPiece("media-2", 1)!.Length);
-        Assert.Equal(200, cache.LoadPiece("media-2", 2)!.Length);
-        Assert.Null(cache.LoadPiece("media-2", 3));
-    }
-
-    [Fact]
-    public void Удалённый_кусок_удаляет_и_собранный_файл()
-    {
-        var cache = new FileMediaCache(Path.Combine(_root, "cache-broken"));
+        var cache = new FileMediaCache(Path.Combine(_root, "cache-removed"));
         cache.SaveFile("media-3", BuildContent(1000));
-        cache.Track("media-3", MediaKind.Photo, 1000, 1000, "chan:test", 400);
+        cache.Track("media-3", MediaKind.Photo, 1000, 1000, "chan:test", PieceLength);
 
-        cache.RemovePiece("media-3", 0);
+        Assert.Equal(1000, cache.UsedBytes);
 
-        // Собранный файл содержит этот кусок: он больше не годится (AC-14).
+        cache.Remove("media-3");
+
+        // Файла нет — освободилось место под следующий (MD-05, MD-12).
+        Assert.Equal(0, cache.UsedBytes);
         Assert.Null(cache.FilePath("media-3"));
-        Assert.Null(cache.LoadPiece("media-3", 0));
     }
 
     [Fact]
@@ -100,18 +84,22 @@ public sealed class MediaCacheStorageTests : IDisposable
         await policy.SetUnmeteredOnlyAsync(false, ct);
         await policy.SetSeedOnChargingAsync(false, ct);
 
-        var exchange = new MediaExchange(cache, new FakeTransport(), policy);
+        var exchange = new MediaExchange(cache, new FakeTransport(), new FakeTorrentSwarm(), policy);
 
         // Ролик на 600 байт занимает 600, а не 1200: файла в кэше одна копия.
-        await exchange.ShareAsync("chan:test", "video-1", BuildContent(600), PieceLength, ct, MediaKind.Video);
+        var video = BuildContent(600);
+        var videoMetainfo = MediaShareDescription.Describe(video, "video-1.webm", PieceLength);
+        await exchange.ShareAsync("chan:test", videoMetainfo, video, ct, MediaKind.Video);
         Assert.Equal(600, cache.UsedBytes);
 
         // Следующий файл переполняет кэш: ролик вытесняется раньше фото (MD-05).
-        await exchange.ShareAsync("chan:test", "photo-1", BuildContent(600), PieceLength, ct, MediaKind.Photo);
+        var photo = BuildContent(600);
+        var photoMetainfo = MediaShareDescription.Describe(photo, "photo-1.webp", PieceLength);
+        await exchange.ShareAsync("chan:test", photoMetainfo, photo, ct, MediaKind.Photo);
 
         Assert.True(cache.UsedBytes <= 1000, $"Занято {cache.UsedBytes} при лимите 1000.");
-        Assert.Null(cache.LoadPiece("video-1", 0));
-        Assert.NotNull(cache.LoadPiece("photo-1", 0));
+        Assert.Null(cache.FilePath(videoMetainfo.Infohash));
+        Assert.NotNull(cache.FilePath(photoMetainfo.Infohash));
     }
 
     /// <summary>Содержимое файла: детерминированные байты, отличающиеся от нулей.</summary>

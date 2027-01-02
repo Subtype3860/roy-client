@@ -5,6 +5,7 @@ using Roy.Core.Channels;
 using Roy.Core.Media;
 using Roy.Core.Protocol;
 using Roy.Infrastructure.Crypto;
+using Roy.Infrastructure.Media;
 using Roy.Infrastructure.Security;
 using Roy.Infrastructure.Storage;
 using Roy.Infrastructure.Sync;
@@ -14,8 +15,9 @@ using SkiaSharp;
 namespace Roy.Core.Tests;
 
 /// <summary>
-/// Раздача медиаобъекта по P2P (PoC этапа 0, §5.7, §8.5, AC-03): публикация поста с фото,
-/// объявление раздачи, запрос кусков у пира, проверка хешей и сборка файла.
+/// Раздача медиаобъектов по торрент-рою (§5.7, §8.5, AC-03): публикация поста с фото
+/// или видео, объявление раздачи в сети libp2p и приём файла из роя BitTorrent v2.
+/// Байты идут протоколом торрента, а по топику передаётся только объявление (§4.2).
 /// </summary>
 public sealed class MediaShareTests : IDisposable
 {
@@ -29,12 +31,19 @@ public sealed class MediaShareTests : IDisposable
 
     private readonly List<LibP2pSyncTransport> _transports = [];
 
+    private readonly List<MonoTorrentSwarm> _swarms = [];
+
     private LiteDbLocalStore? _storeA;
 
     private LiteDbLocalStore? _storeB;
 
     public void Dispose()
     {
+        foreach (var swarm in _swarms)
+        {
+            swarm.Dispose();
+        }
+
         foreach (var transport in _transports)
         {
             transport.DisposeAsync().AsTask().GetAwaiter().GetResult();
@@ -50,20 +59,14 @@ public sealed class MediaShareTests : IDisposable
     }
 
     [Fact]
-    public async Task Узел_получает_фото_по_P2P_и_проверяет_хеши()
+    public async Task Узел_получает_фото_по_рою_и_проверяет_хеши()
     {
         var ct = TestContext.Current.CancellationToken;
 
-        var eventsA = new LibP2pSyncTransport(listenHost: "127.0.0.1");
-        var eventsB = new LibP2pSyncTransport(listenHost: "127.0.0.1");
-        var mediaA = new LibP2pSyncTransport(listenHost: "127.0.0.1");
-        var mediaB = new LibP2pSyncTransport(listenHost: "127.0.0.1");
-        _transports.AddRange([eventsA, eventsB, mediaA, mediaB]);
-
-        foreach (var transport in _transports)
-        {
-            await transport.StartAsync(ct);
-        }
+        var eventsA = await NewTransport();
+        var eventsB = await NewTransport();
+        var mediaA = await NewTransport();
+        var mediaB = await NewTransport();
 
         var storeA = new LiteDbLocalStore(Path.Combine(_root, "a.db"));
         var storeB = new LiteDbLocalStore(Path.Combine(_root, "b.db"));
@@ -104,20 +107,27 @@ public sealed class MediaShareTests : IDisposable
 
         var cacheA = new FileMediaCache(Path.Combine(_root, "cache-a"));
         var cacheB = new FileMediaCache(Path.Combine(_root, "cache-b"));
-        var shareA = new MediaExchange(cacheA, mediaA);
-        var shareB = new MediaExchange(cacheB, mediaB);
+        var shareA = new MediaExchange(cacheA, mediaA, NewSwarm("swarm-a"));
+        var shareB = new MediaExchange(cacheB, mediaB, NewSwarm("swarm-b"));
 
         // Публикация фото: конвертация в WebP, хеши и описание раздачи в событии.
-        var publish = new PublishMediaPost(storeA, vaultA, signer, clock, new Roy.Infrastructure.Media.SkiaMediaPipeline());
+        var publish = new PublishMediaPost(storeA, vaultA, signer, clock, new SkiaMediaPipeline());
         var source = CreatePng(1600, 1200);
         var published = await publish.RunAsync("Новость с фотографией", [source], ct, PieceLength);
         Assert.True(published.Published, published.Error);
 
         var attachment = published.Attachments![0];
-        // Отправитель раскладывает файл на куски и объявляет раздачу.
-        var photo = await ConvertAsync(new Roy.Infrastructure.Media.SkiaMediaPipeline(), source);
-        var offer = await shareA.ShareAsync(channelId, attachment.Id, photo, PieceLength, ct);
+
+        // Отправитель ставит фото в раздачу роя и объявляет раздачу в сети.
+        var photo = await ConvertAsync(new SkiaMediaPipeline(), source);
+        var metainfo = MediaShareDescription.Describe(photo, "photo-1.webp", PieceLength);
+        var offer = await shareA.ShareAsync(channelId, metainfo, photo, ct);
+
         Assert.Equal(attachment.Sha256, offer.Sha256);
+        Assert.Equal(metainfo.Infohash, offer.Infohash);
+
+        // В объявлении — адрес пира роя: по нему файл и забирают (docs/PROTOCOL.md).
+        Assert.False(string.IsNullOrEmpty(offer.SwarmAddress));
 
         // Событие поста доходит до второго узла.
         var syncA = new SyncChannelEvents(storeA, eventsA, signer, clock, eventsA);
@@ -140,36 +150,13 @@ public sealed class MediaShareTests : IDisposable
 
         Assert.NotNull(received);
 
-        // Второй узел строит предложение по медиаинфо события и запрашивает куски.
-        var media = received!["media"]!.AsArray();
-        var item = media[0]!.AsObject();
-        var metainfo = item["metainfo"]!.AsObject();
-        var files = metainfo["files"]!.AsArray();
-        var pieceLayer = Convert.FromBase64String(files[0]!.AsObject()["pieceLayer"]!.GetValue<string>()!);
-        var expectedPieces = new List<byte[]>();
-        for (var offset = 0; offset + 32 <= pieceLayer.Length; offset += 32)
-        {
-            expectedPieces.Add(pieceLayer.AsSpan(offset, 32).ToArray());
-        }
+        // Второй узел берёт файл из роя по описанию раздачи из подписанного события.
+        var item = received!["media"]!.AsArray()[0]!.AsObject();
+        var signed = TorrentMetainfo.FromJson(item["metainfo"] as JsonObject);
+        Assert.NotNull(signed);
+        Assert.Equal(metainfo.Infohash, signed!.Infohash);
 
-        var mediaId = item["id"]!.GetValue<string>()!;
-        var peerOffer = new MediaOffer(
-            mediaId,
-            metainfo["infohash"]!.GetValue<string>()!,
-            item["sha256"]!.GetValue<string>()!,
-            item["size"]!.GetValue<long>(),
-            PieceLength,
-            expectedPieces.Count);
-
-        // Отправитель обслуживает запросы кусков, пока идёт приём.
-        var stopServing = false;
-        var pump = PumpAsync(shareA, TestContext.Current.CancellationToken, () => stopServing);
-
-        var fetched = await shareB.FetchAsync(channelId, peerOffer, expectedPieces, ct);
-
-        stopServing = true;
-        await pump;
-
+        var fetched = await shareB.FetchAsync(channelId, signed, attachment.Sha256, ct);
 
         Assert.True(fetched.Received, fetched.Error);
         Assert.NotNull(fetched.Content);
@@ -183,21 +170,114 @@ public sealed class MediaShareTests : IDisposable
         Assert.Empty(validation.NotesList);
     }
 
-    /// <summary>Фоновая отдача кусков пиру, пока идёт приём.</summary>
-    private static Task PumpAsync(MediaExchange exchange, CancellationToken cancellationToken, Func<bool> stop)
+    [Fact]
+    public async Task Узел_получает_видео_по_рою()
     {
-        return Task.Run(async () =>
+        var ct = TestContext.Current.CancellationToken;
+
+        var mediaA = await NewTransport();
+        var mediaB = await NewTransport();
+        mediaA.SubscribeChannel("chan:video");
+        mediaB.SubscribeChannel("chan:video");
+        mediaB.AddPeer(mediaA.ListenAddress);
+        mediaA.AddPeer(mediaB.ListenAddress);
+
+        var cacheA = new FileMediaCache(Path.Combine(_root, "cache-video-a"));
+        var cacheB = new FileMediaCache(Path.Combine(_root, "cache-video-b"));
+        var shareA = new MediaExchange(cacheA, mediaA, NewSwarm("swarm-video-a"));
+        var shareB = new MediaExchange(cacheB, mediaB, NewSwarm("swarm-video-b"));
+
+        // Ролик в собственном контейнере WebM: так он идёт по сети (§5.7).
+        var video = DemoVideoFactory.CreateSampleWebm(160, 90, 10);
+        var metainfo = MediaShareDescription.Describe(video, "video-1.webm", PieceLength);
+
+        var offer = await shareA.ShareAsync("chan:video", metainfo, video, ct, MediaKind.Video);
+        Assert.Equal(metainfo.Infohash, offer.Infohash);
+
+        var fetched = await shareB.FetchAsync("chan:video", metainfo, offer.Sha256, ct, MediaKind.Video);
+
+        Assert.True(fetched.Received, fetched.Error);
+        Assert.Equal(video, fetched.Content);
+
+        // Файл в кэше читателя совпадает с принятым.
+        Assert.Equal(video, cacheB.LoadFile(metainfo.Infohash));
+    }
+
+    [Fact]
+    public async Task Читатель_запрашивает_объявление_у_автора_раздачи()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var mediaA = await NewTransport();
+        var mediaB = await NewTransport();
+        mediaA.SubscribeChannel("chan:need");
+        mediaB.SubscribeChannel("chan:need");
+        mediaB.AddPeer(mediaA.ListenAddress);
+        mediaA.AddPeer(mediaB.ListenAddress);
+
+        var cacheA = new FileMediaCache(Path.Combine(_root, "cache-need-a"));
+        var cacheB = new FileMediaCache(Path.Combine(_root, "cache-need-b"));
+        var shareA = new MediaExchange(cacheA, mediaA, NewSwarm("swarm-need-a"));
+        var shareB = new MediaExchange(cacheB, mediaB, NewSwarm("swarm-need-b"));
+
+        var video = DemoVideoFactory.CreateSampleWebm(160, 90, 10);
+        var metainfo = MediaShareDescription.Describe(video, "video-1.webm", PieceLength);
+        var offer = await shareA.ShareAsync("chan:need", metainfo, video, ct, MediaKind.Video);
+        Assert.False(string.IsNullOrEmpty(offer.SwarmAddress));
+
+        // Ответ автора на запрос объявления: в нём адрес пира роя.
+        var announced = new TaskCompletionSource<MediaOffer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mediaB.SubscribeMessages(SyncMessageKinds.Media, message =>
         {
-            while (!stop() && !cancellationToken.IsCancellationRequested)
+            var parsed = MediaOffer.FromJson(message.Payload);
+            if (parsed is not null &&
+                string.Equals(parsed.Infohash, metainfo.Infohash, StringComparison.Ordinal) &&
+                !string.IsNullOrEmpty(parsed.SwarmAddress))
             {
-                await exchange.PumpAsync(cancellationToken);
-                await Task.Delay(150, cancellationToken);
+                announced.TrySetResult(parsed);
             }
         });
+
+        // Запрос объявления: читатель знает инфохэш файла, но не знает адрес пира.
+        var body = new MediaNeed(metainfo.Infohash).ToJson();
+        body["action"] = MediaMessageKinds.Need;
+
+        // Запрос повторяется, пока ответ не пришёл: первая публикация может уйти
+        // в пустоту, пока сеть топика ещё не собралась (docs/PROTOCOL.md).
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline && !announced.Task.IsCompleted)
+        {
+            await mediaB.PublishMessageAsync(new SyncMessage(SyncMessageKinds.Media, "chan:need", body), ct);
+            await Task.WhenAny(announced.Task, Task.Delay(TimeSpan.FromMilliseconds(500), ct));
+        }
+
+        Assert.True(announced.Task.IsCompleted, "Автор раздачи не ответил на запрос объявления.");
+        var answer = await announced.Task;
+        Assert.Equal(offer.SwarmAddress, answer.SwarmAddress);
+
+        // Файл берётся из роя по объявлению, полученному в ответ на запрос.
+        var fetched = await shareB.FetchAsync("chan:need", metainfo, offer.Sha256, ct, MediaKind.Video);
+        Assert.True(fetched.Received, fetched.Error);
+        Assert.Equal(video, fetched.Content);
+    }
+
+    private async Task<LibP2pSyncTransport> NewTransport()
+    {
+        var transport = new LibP2pSyncTransport(listenHost: "127.0.0.1");
+        _transports.Add(transport);
+        await transport.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return transport;
+    }
+
+    private MonoTorrentSwarm NewSwarm(string name)
+    {
+        var swarm = new MonoTorrentSwarm(Path.Combine(_root, name), "127.0.0.1");
+        _swarms.Add(swarm);
+        return swarm;
     }
 
     private static async Task<byte[]> ConvertAsync(
-        Roy.Infrastructure.Media.SkiaMediaPipeline pipeline,
+        SkiaMediaPipeline pipeline,
         byte[] source)
     {
         var result = pipeline.ConvertPhoto(source);

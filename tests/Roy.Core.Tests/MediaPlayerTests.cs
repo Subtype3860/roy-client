@@ -26,6 +26,8 @@ public sealed class MediaPlayerTests : IDisposable
 
     private readonly List<LibP2pSyncTransport> _transports = [];
 
+    private readonly List<MonoTorrentSwarm> _swarms = [];
+
     private LiteDbLocalStore? _storeA;
     private LiteDbLocalStore? _storeB;
     private FileMediaCache? _cacheA;
@@ -33,6 +35,11 @@ public sealed class MediaPlayerTests : IDisposable
 
     public void Dispose()
     {
+        foreach (var swarm in _swarms)
+        {
+            swarm.Dispose();
+        }
+
         foreach (var transport in _transports)
         {
             transport.DisposeAsync().AsTask().GetAwaiter().GetResult();
@@ -68,9 +75,8 @@ public sealed class MediaPlayerTests : IDisposable
         var posted = await PublishVideoPostAsync(network, attachment, ct);
         await network.MediaA.ShareAsync(
             network.ChannelId,
-            attachment.Metainfo!.Infohash,
+            attachment.Metainfo!,
             video,
-            (int)attachment.Metainfo.PieceLength,
             ct,
             MediaKind.Video);
 
@@ -85,7 +91,6 @@ public sealed class MediaPlayerTests : IDisposable
 
         while (!fetch.IsCompleted && DateTime.UtcNow < deadline)
         {
-            await network.MediaA.PumpAsync(ct);
             await Task.Delay(200, ct);
         }
 
@@ -127,9 +132,8 @@ public sealed class MediaPlayerTests : IDisposable
         var posted = await PublishVideoPostAsync(network, forged, ct);
         await network.MediaA.ShareAsync(
             network.ChannelId,
-            forged.Metainfo!.Infohash,
+            forged.Metainfo!,
             video,
-            (int)forged.Metainfo.PieceLength,
             ct,
             MediaKind.Video);
 
@@ -141,13 +145,12 @@ public sealed class MediaPlayerTests : IDisposable
 
         while (!fetch.IsCompleted && DateTime.UtcNow < deadline)
         {
-            await network.MediaA.PumpAsync(ct);
             await Task.Delay(200, ct);
         }
 
         var result = await fetch;
         Assert.False(result.Received);
-        Assert.Null(network.CacheB.FilePath(forged.Metainfo.Infohash));
+        Assert.Null(network.CacheB.FilePath(forged.Metainfo!.Infohash));
     }
 
     /// <summary>Описание раздачи ролика: торрент v2 и подписанный хеш файла.</summary>
@@ -317,8 +320,14 @@ public sealed class MediaPlayerTests : IDisposable
         transportB.AddPeer(transportA.ListenAddress);
         transportA.AddPeer(transportB.ListenAddress);
 
-        var mediaA = new MediaExchange(cacheA, transportA);
-        var mediaB = new MediaExchange(cacheB, transportB);
+        // Два роя раздачи: узлы теста не должны мешать друг другу (§4.2).
+        var swarmA = new MonoTorrentSwarm(Path.Combine(_root, "swarm-a"), "127.0.0.1");
+        var swarmB = new MonoTorrentSwarm(Path.Combine(_root, "swarm-b"), "127.0.0.1");
+        _swarms.Add(swarmA);
+        _swarms.Add(swarmB);
+
+        var mediaA = new MediaExchange(cacheA, transportA, swarmA);
+        var mediaB = new MediaExchange(cacheB, transportB, swarmB);
 
         // Синхронизация подписчика: без неё события из сети не забираются.
         var syncB = new SyncChannelEvents(storeB, transportB, signer, clock, transportB);

@@ -270,8 +270,13 @@ internal static class MediaBenchHost
 
         var cacheA = new FileMediaCache(Path.Combine(root, "cache-a"));
         var cacheB = new FileMediaCache(Path.Combine(root, "cache-b"));
-        var mediaA = new MediaExchange(cacheA, transportA);
-        var mediaB = new MediaExchange(cacheB, transportB);
+
+        // Два роя: узлы стенда не должны мешать друг другу (§4.2).
+        using var swarmA = new MonoTorrentSwarm(Path.Combine(root, "swarm-a"), "127.0.0.1");
+        using var swarmB = new MonoTorrentSwarm(Path.Combine(root, "swarm-b"), "127.0.0.1");
+
+        var mediaA = new MediaExchange(cacheA, transportA, swarmA);
+        var mediaB = new MediaExchange(cacheB, transportB, swarmB);
 
         var content = new byte[options.SeedingBytes];
         for (var index = 0; index < content.Length; index++)
@@ -279,20 +284,14 @@ internal static class MediaBenchHost
             content[index] = (byte)((index * 31) & 0xFF);
         }
 
-        var mediaId = "bench-media";
-        var offer = await mediaA.ShareAsync(
-            channel,
-            mediaId,
-            content,
-            MediaLimits.DefaultPieceLength,
-            cancellationToken).ConfigureAwait(false);
+        var metainfo = MediaShareDescription.Describe(content, "bench-media", MediaLimits.DefaultPieceLength);
+        var offer = await mediaA.ShareAsync(channel, metainfo, content, cancellationToken).ConfigureAwait(false);
 
         var watch = Stopwatch.StartNew();
-        var fetch = mediaB.FetchAsync(channel, offer, [], cancellationToken);
+        var fetch = mediaB.FetchAsync(channel, metainfo, offer.Sha256, cancellationToken);
 
         while (!fetch.IsCompleted && !cancellationToken.IsCancellationRequested)
         {
-            await mediaA.PumpAsync(cancellationToken).ConfigureAwait(false);
             await Task.Delay(20, cancellationToken).ConfigureAwait(false);
         }
 

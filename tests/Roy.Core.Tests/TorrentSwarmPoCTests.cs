@@ -12,7 +12,8 @@ namespace Roy.Core.Tests;
 /// PoC торрент-роя (этап 0, §4.2): настоящий движок MonoTorrent 3.0.2 раздаёт медиаобъект
 /// по BitTorrent v2 между узлами, проверяя куски по метаинфо, собранному нашей реализацией.
 /// Проверяется: чтение нашего .torrent движком, проверка кусков, целостность файла,
-/// обнаружение пиров через LSD, подъём DHT и отсутствие PEX в протоколе v2.
+/// подключение к пиру по адресу из объявления без локального обнаружения (LSD),
+/// обнаружение пиров через LSD и отсутствие PEX в протоколе v2.
 /// </summary>
 public sealed class TorrentSwarmPoCTests : IDisposable
 {
@@ -45,7 +46,6 @@ public sealed class TorrentSwarmPoCTests : IDisposable
     public async Task Наше_метаинфо_раздаётся_движком_между_двумя_узлами()
     {
         var ct = TestContext.Current.CancellationToken;
-        RequireLsdPort();
 
         var content = RandomNumber(200_000);
         var expectedHash = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
@@ -57,7 +57,9 @@ public sealed class TorrentSwarmPoCTests : IDisposable
         var seedDir = CreateDirectory("seed");
         await File.WriteAllBytesAsync(Path.Combine(seedDir, "photo-1.webp"), content, ct);
 
-        var seeder = await StartNodeAsync(seedDir, torrentBytes, seeding: true, ct);
+        // Локальное обнаружение выключено: узлы соединяются только по адресу пира,
+        // который приходит из объявления раздачи.
+        var seeder = await StartNodeAsync(seedDir, torrentBytes, seeding: true, localDiscovery: false, ct);
         await WaitForStateAsync(seeder.Manager, TorrentState.Seeding, TimeSpan.FromSeconds(60), ct);
 
         // Состояние Seeding наступает раньше, чем движок досчитает последний кусок,
@@ -68,8 +70,11 @@ public sealed class TorrentSwarmPoCTests : IDisposable
         AssertPiecesVerified(seeder, ExpectedPieces(content.Length));
 
         var leecherDir = CreateDirectory("leecher");
-        var leecher = await StartNodeAsync(leecherDir, torrentBytes, seeding: false, ct);
-        await leecher.Manager.AddPeerAsync(new PeerInfo(new Uri($"tcp://127.0.0.1:{seeder.Port}")));
+        var leecher = await StartNodeAsync(leecherDir, torrentBytes, seeding: false, localDiscovery: false, ct);
+
+        // Схема адреса пира — ipv4://: движок создаёт соединение только по схемам
+        // ipv4:// и ipv6://, обычный tcp:// он принимает, но к пиру не подключается.
+        await leecher.Manager.AddPeerAsync(new PeerInfo(new Uri($"ipv4://127.0.0.1:{seeder.Port}")));
 
         await WaitForCompleteAsync(leecher.Manager, TimeSpan.FromSeconds(120), ct);
 
@@ -112,11 +117,11 @@ public sealed class TorrentSwarmPoCTests : IDisposable
 
         var seedDir = CreateDirectory("seed");
         await File.WriteAllBytesAsync(Path.Combine(seedDir, "photo-1.webp"), content, ct);
-        var seeder = await StartNodeAsync(seedDir, torrentBytes, seeding: true, ct);
+        var seeder = await StartNodeAsync(seedDir, torrentBytes, seeding: true, localDiscovery: true, ct);
         await WaitForStateAsync(seeder.Manager, TorrentState.Seeding, TimeSpan.FromSeconds(60), ct);
 
         var leecherDir = CreateDirectory("leecher");
-        var leecher = await StartNodeAsync(leecherDir, torrentBytes, seeding: false, ct);
+        var leecher = await StartNodeAsync(leecherDir, torrentBytes, seeding: false, localDiscovery: true, ct);
 
         // Пир не добавляется вручную: узлы должны найти друг друга через LSD.
         await WaitForCompleteAsync(leecher.Manager, TimeSpan.FromSeconds(120), ct);
@@ -175,8 +180,6 @@ public sealed class TorrentSwarmPoCTests : IDisposable
     public async Task PEX_в_протоколе_v2_отсутствует_пиры_приходят_из_объявления()
     {
         var ct = TestContext.Current.CancellationToken;
-        RequireLsdPort();
-
         var content = RandomNumber(80_000);
 
         var built = TorrentMetainfoBuilder.Build("photo-1.webp", [("photo-1.webp", content)], PieceLength);
@@ -184,14 +187,14 @@ public sealed class TorrentSwarmPoCTests : IDisposable
 
         var seedDir = CreateDirectory("seed");
         await File.WriteAllBytesAsync(Path.Combine(seedDir, "photo-1.webp"), content, ct);
-        var seeder = await StartNodeAsync(seedDir, torrentBytes, seeding: true, ct);
+        var seeder = await StartNodeAsync(seedDir, torrentBytes, seeding: true, localDiscovery: false, ct);
         await WaitForStateAsync(seeder.Manager, TorrentState.Seeding, TimeSpan.FromSeconds(60), ct);
 
-        var first = await StartNodeAsync(CreateDirectory("b"), torrentBytes, seeding: false, ct);
-        var second = await StartNodeAsync(CreateDirectory("c"), torrentBytes, seeding: false, ct);
+        var first = await StartNodeAsync(CreateDirectory("b"), torrentBytes, seeding: false, localDiscovery: false, ct);
+        var second = await StartNodeAsync(CreateDirectory("c"), torrentBytes, seeding: false, localDiscovery: false, ct);
 
-        await first.Manager.AddPeerAsync(new PeerInfo(new Uri($"tcp://127.0.0.1:{seeder.Port}")));
-        await second.Manager.AddPeerAsync(new PeerInfo(new Uri($"tcp://127.0.0.1:{seeder.Port}")));
+        await first.Manager.AddPeerAsync(new PeerInfo(new Uri($"ipv4://127.0.0.1:{seeder.Port}")));
+        await second.Manager.AddPeerAsync(new PeerInfo(new Uri($"ipv4://127.0.0.1:{seeder.Port}")));
 
         await WaitForCompleteAsync(first.Manager, TimeSpan.FromSeconds(120), ct);
         await WaitForCompleteAsync(second.Manager, TimeSpan.FromSeconds(120), ct);
@@ -212,9 +215,10 @@ public sealed class TorrentSwarmPoCTests : IDisposable
         string saveDirectory,
         byte[] torrentBytes,
         bool seeding,
+        bool localDiscovery,
         CancellationToken cancellationToken)
     {
-        var engine = CreateEngine(allowLocalDiscovery: true);
+        var engine = CreateEngine(allowLocalDiscovery: localDiscovery);
         using var ms = new MemoryStream(torrentBytes);
         var manager = await engine.AddAsync(
             Torrent.Load(ms),

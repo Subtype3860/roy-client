@@ -2,14 +2,15 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Roy.Application.UseCases;
 using Roy.Core.Media;
+using Roy.Infrastructure.Media;
 using Roy.Infrastructure.Storage;
 using Roy.Infrastructure.Sync;
 
 namespace Roy.Core.Tests;
 
 /// <summary>
-/// Передача медиа между двумя узлами (§10.1, AC-22): запросы кусков идут окном,
-/// пауза между попытками короткая, пока передача идёт, и растёт, когда сеть молчит.
+/// Передача медиа между двумя узлами (§10.1, AC-22): файл идёт по торрент-рою,
+/// а объявление раздачи — по сети libp2p. Передача не должна зависать.
 /// </summary>
 public sealed class MediaTransferTests : IDisposable
 {
@@ -85,24 +86,24 @@ public sealed class MediaTransferTests : IDisposable
 
         var cacheA = new FileMediaCache(Path.Combine(_root, "cache-a"));
         var cacheB = new FileMediaCache(Path.Combine(_root, "cache-b"));
-        var shareA = new MediaExchange(cacheA, mediaA);
-        var shareB = new MediaExchange(cacheB, mediaB);
 
-        // 4 МБ: двадцать шестнадцать кусков по 256 КБ.
+        // Два роя: узлы стенда не должны мешать друг другу (§4.2).
+        using var swarmA = new MonoTorrentSwarm(Path.Combine(_root, "swarm-a"), "127.0.0.1");
+        using var swarmB = new MonoTorrentSwarm(Path.Combine(_root, "swarm-b"), "127.0.0.1");
+
+        var shareA = new MediaExchange(cacheA, mediaA, swarmA);
+        var shareB = new MediaExchange(cacheB, mediaB, swarmB);
+
+        // 4 МБ: шестнадцать кусков по 256 КБ.
         var content = new byte[4 * 1024 * 1024];
         RandomNumberGenerator.Fill(content);
 
-        var offer = await shareA.ShareAsync(channel, "transfer-file", content, PieceLength, ct);
-
-        var stopServing = false;
-        var pump = PumpAsync(shareA, ct, () => stopServing);
+        var metainfo = MediaShareDescription.Describe(content, "transfer-file", PieceLength);
+        var offer = await shareA.ShareAsync(channel, metainfo, content, ct);
 
         var watch = Stopwatch.StartNew();
-        var fetched = await shareB.FetchAsync(channel, offer, [], ct);
+        var fetched = await shareB.FetchAsync(channel, metainfo, offer.Sha256, ct);
         watch.Stop();
-
-        stopServing = true;
-        await pump;
 
         Assert.True(fetched.Received, fetched.Error);
         Assert.NotNull(fetched.Content);
@@ -111,17 +112,7 @@ public sealed class MediaTransferTests : IDisposable
             Convert.ToHexString(SHA256.HashData(content)),
             Convert.ToHexString(SHA256.HashData(fetched.Content)));
 
-        // Передача не должна зависать: окно запросов и короткая пауза держат скорость.
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"Передача заняла {watch.Elapsed}.");
-    }
-
-    /// <summary>Обслуживание запросов кусков, пока идёт приём.</summary>
-    private static async Task PumpAsync(MediaExchange exchange, CancellationToken ct, Func<bool> stop)
-    {
-        while (!stop())
-        {
-            await exchange.PumpAsync(ct);
-            await Task.Delay(20, ct);
-        }
+        // Передача не должна зависать: рой забирает файл у пира без запросов по топику.
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), $"Передача заняла {watch.Elapsed}.");
     }
 }

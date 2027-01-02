@@ -58,7 +58,7 @@ public sealed class ChannelCoverTests : IDisposable
         var bootstrap = await new BootstrapIdentity(vault, store, signer, clock).RunAsync(ct);
 
         var cache = new FileMediaCache(Path.Combine(_root, "cache"), clock);
-        var exchange = new MediaExchange(cache, new FakeNetwork());
+        var exchange = new MediaExchange(cache, new FakeNetwork(), new FakeTorrentSwarm());
         var publish = new PublishChannelCover(store, vault, signer, clock, new SkiaMediaPipeline(), exchange);
 
         var result = await publish.RunAsync(BuildCoverImage(), ct);
@@ -90,7 +90,7 @@ public sealed class ChannelCoverTests : IDisposable
         await new BootstrapIdentity(vault, store, signer, clock).RunAsync(ct);
 
         var cache = new FileMediaCache(Path.Combine(_root, "cache"), clock);
-        var exchange = new MediaExchange(cache, new FakeNetwork());
+        var exchange = new MediaExchange(cache, new FakeNetwork(), new FakeTorrentSwarm());
         var publish = new PublishChannelCover(store, vault, signer, clock, new SkiaMediaPipeline(), exchange);
 
         var result = await publish.RunAsync(BuildCoverImage(), ct);

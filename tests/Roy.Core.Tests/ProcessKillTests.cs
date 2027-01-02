@@ -62,76 +62,81 @@ public sealed class ProcessKillTests : IDisposable
     }
 
     [Fact]
-    public async Task Загрузка_возобновляется_после_перезапуска_и_не_качает_заново()
+    public async Task Сохранённый_файл_не_качается_заново_после_перезапуска()
     {
         var ct = TestContext.Current.CancellationToken;
         var content = BuildContent(200_000);
-        var mediaId = "media-resume";
-        var network = new PieceNetwork(content);
+        var metainfo = MediaShareDescription.Describe(content, "media-resume", PieceLength);
         var cacheRoot = Path.Combine(_root, "cache-resume");
 
-        // Загрузка оборвалась на середине: часть кусков уже лежит в кэше.
+        // Загрузка оборвалась на середине: принятый файл уже лежит в кэше.
         var before = new FileMediaCache(cacheRoot);
-        for (var index = 0; index < 3; index++)
-        {
-            before.SavePiece(mediaId, index, Slice(content, index));
-        }
+        before.SaveFile(metainfo.Infohash, content);
+        before.Track(metainfo.Infohash, MediaKind.Photo, content.Length, content.Length);
 
         // Процесс перезапущен: кэш открыт заново.
         var cache = new FileMediaCache(cacheRoot);
-        var exchange = new MediaExchange(cache, network);
+        var swarm = new FakeTorrentSwarm();
+        var exchange = new MediaExchange(cache, new AnnouncementNetwork(), swarm);
 
-        var result = await exchange.FetchAsync("channel", Offer(mediaId, content), Layer(content), ct);
+        var result = await exchange.FetchAsync("channel", metainfo, Hashing.Sha256Hex(content), ct);
 
         Assert.True(result.Received, result.Error);
         Assert.Equal(content, result.Content);
 
-        // Уже скачанные куски не запрашивались заново — докачаны только недостающие.
-        Assert.Equal(Enumerable.Range(3, 10), network.Requested);
+        // Рой не опрашивался: файл уже сохранён, качать заново нечего (AC-14).
+        Assert.Equal(0, swarm.Fetches);
 
         // Собранный файл лежит в кэше целиком.
-        Assert.Equal(content, await File.ReadAllBytesAsync(cache.FilePath(mediaId)!, ct));
+        Assert.Equal(content, await File.ReadAllBytesAsync(cache.FilePath(metainfo.Infohash)!, ct));
     }
 
     [Fact]
-    public async Task Битый_кусок_после_обрыва_перекачивается()
+    public async Task Файл_не_совпавший_со_слоем_кусков_не_попадает_в_кэш()
     {
         var ct = TestContext.Current.CancellationToken;
         var content = BuildContent(200_000);
-        var mediaId = "media-broken";
-        var network = new PieceNetwork(content, corruptIndex: 2);
+        var metainfo = MediaShareDescription.Describe(content, "media-pieces", PieceLength);
+
+        // Описание подменено: слой кусков взят от другого файла. Содержимое
+        // отличается хотя бы одним байтом — иначе слой совпал бы и подмена
+        // ничего не проверяла бы.
+        var otherBytes = BuildContent(200_000);
+        otherBytes[0] = (byte)(otherBytes[0] ^ 0xFF);
+        var other = MediaShareDescription.Describe(otherBytes, "other.webp", PieceLength);
+        var forged = metainfo with
+        {
+            Files = [metainfo.Files[0] with { PieceLayer = other.Files[0].PieceLayer }],
+        };
+
         var cache = new FileMediaCache(Path.Combine(_root, "cache-broken"));
-        var exchange = new MediaExchange(cache, network);
+        var swarm = new FakeTorrentSwarm();
+        var exchange = new MediaExchange(cache, new AnnouncementNetwork(), swarm);
+        await swarm.SeedAsync(forged, content, ct);
 
-        var result = await exchange.FetchAsync("channel", Offer(mediaId, content), Layer(content), ct);
-
-        Assert.True(result.Received, result.Error);
-        Assert.Equal(content, result.Content);
-
-        // Битый кусок запрошен повторно и заменён правильным.
-        Assert.True(network.Attempts.GetValueOrDefault(2) >= 2, "Битый кусок не перезапрошен.");
-    }
-
-    [Fact]
-    public async Task Неверный_хеш_файла_не_оставляет_битых_кусков_в_кэше()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var content = BuildContent(200_000);
-        var mediaId = "media-forged";
-        var network = new PieceNetwork(content);
-        var cache = new FileMediaCache(Path.Combine(_root, "cache-forged"));
-        var exchange = new MediaExchange(cache, network);
-
-        // Подписанный хеш не совпадает с файлом пира: файл не должен ни попасть
-        // в кэш, ни оставить куски, которые сломают следующую попытку.
-        var offer = Offer(mediaId, content) with { Sha256 = Hashing.Sha256Hex([1, 2, 3]) };
-
-        var result = await exchange.FetchAsync("channel", offer, Layer(content), ct);
+        var result = await exchange.FetchAsync("channel", forged, null, ct);
 
         Assert.False(result.Received);
-        Assert.Null(cache.FilePath(mediaId));
-        Assert.Null(cache.LoadPiece(mediaId, 0));
-        Assert.Null(cache.LoadPiece(mediaId, 12));
+        Assert.Null(cache.FilePath(forged.Infohash));
+    }
+
+    [Fact]
+    public async Task Неверный_хеш_файла_не_оставляет_файла_в_кэше()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var content = BuildContent(200_000);
+        var metainfo = MediaShareDescription.Describe(content, "media-forged", PieceLength);
+        var cache = new FileMediaCache(Path.Combine(_root, "cache-forged"));
+        var swarm = new FakeTorrentSwarm();
+        var exchange = new MediaExchange(cache, new AnnouncementNetwork(), swarm);
+        await swarm.SeedAsync(metainfo, content, ct);
+
+        // Подписанный хеш не совпадает с файлом пира: файл не должен попасть
+        // в кэш и не должен сломать следующую попытку (AC-03).
+        var result = await exchange.FetchAsync("channel", metainfo, Hashing.Sha256Hex([1, 2, 3]), ct);
+
+        Assert.False(result.Received);
+        Assert.Null(cache.FilePath(metainfo.Infohash));
     }
 
     [Fact]
@@ -152,21 +157,21 @@ public sealed class ProcessKillTests : IDisposable
     }
 
     [Fact]
-    public void Кусок_пишется_целиком_без_временных_остатков()
+    public void Файл_пишется_целиком_без_временных_остатков()
     {
         var root = Path.Combine(_root, "cache-atomic");
         var cache = new FileMediaCache(root);
         var data = BuildContent(1000);
 
-        cache.SavePiece("media-atomic", 0, data);
+        cache.SaveFile("media-atomic", data);
 
-        Assert.Equal(data, cache.LoadPiece("media-atomic", 0));
+        Assert.Equal(data, cache.LoadFile("media-atomic"));
 
-        // Временных файлов не остаётся: под именем куска лежит либо целый файл,
+        // Временных файлов не остаётся: под именем файла лежит либо целый файл,
         // либо ничего (AC-14).
-        var pieces = Directory.GetFiles(Path.Combine(root, "media", "media-atomic", "pieces"));
-        Assert.Single(pieces);
-        Assert.All(pieces, path => Assert.False(path.EndsWith(".tmp", StringComparison.Ordinal)));
+        var files = Directory.GetFiles(Path.Combine(root, "media", "media-atomic"));
+        Assert.Single(files);
+        Assert.All(files, path => Assert.False(path.EndsWith(".tmp", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -347,30 +352,6 @@ public sealed class ProcessKillTests : IDisposable
         return service;
     }
 
-    /// <summary>Описание раздачи: хеш файла, размер и длина куска.</summary>
-    private static MediaOffer Offer(string mediaId, byte[] content)
-    {
-        var pieceCount = (content.Length + PieceLength - 1) / PieceLength;
-        return new MediaOffer(
-            mediaId,
-            mediaId,
-            Hashing.Sha256Hex(content),
-            content.LongLength,
-            PieceLength,
-            pieceCount);
-    }
-
-    /// <summary>Хеши кусков из слоя медиаинфо (BEP 52).</summary>
-    private static IReadOnlyList<byte[]> Layer(byte[] content)
-        => MediaPieceHasher.ComputePieceLayer(content, PieceLength);
-
-    /// <summary>Кусок файла по номеру.</summary>
-    private static byte[] Slice(byte[] content, int index)
-    {
-        var offset = index * PieceLength;
-        var length = Math.Min(PieceLength, content.Length - offset);
-        return content.AsSpan(offset, length).ToArray();
-    }
 
     /// <summary>Содержимое файла: детерминированные байты, отличающиеся от нулей.</summary>
     private static byte[] BuildContent(int length)
@@ -385,34 +366,20 @@ public sealed class ProcessKillTests : IDisposable
     }
 
     /// <summary>
-    /// Сеть, отдающая куски по запросу: пир отвечает сразу, без задержки.
-    /// Битый кусок отдаётся один раз — так выглядит оборванная загрузка (AC-14).
+    /// Сеть объявлений раздачи: сообщения записываются и выдаются по списку.
+    /// Байты файла по ней не идут — их передаёт рой (AC-03).
     /// </summary>
-    private sealed class PieceNetwork : INetworkSyncTransport
+    private sealed class AnnouncementNetwork : INetworkSyncTransport
     {
         private readonly Queue<SyncMessage> _inbox = new();
-        private readonly byte[] _content;
-        private readonly int _corruptIndex;
-
-        public PieceNetwork(byte[] content, int corruptIndex = -1)
-        {
-            _content = content;
-            _corruptIndex = corruptIndex;
-        }
-
-        /// <summary>Номера запрошенных кусков — по ним видно, что качалось заново.</summary>
-        public List<int> Requested { get; } = [];
-
-        /// <summary>Сколько раз запрашивался каждый кусок.</summary>
-        public Dictionary<int, int> Attempts { get; } = [];
 
         public bool IsAvailable => true;
 
-        public string Description => "Сеть с кусками";
+        public string Description => "Сеть объявлений раздачи";
 
-        public string PeerId => "piece-peer";
+        public string PeerId => "announce-peer";
 
-        public string ListenAddress => "piece";
+        public string ListenAddress => "announce";
 
         public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
@@ -443,37 +410,7 @@ public sealed class ProcessKillTests : IDisposable
 
         public Task PublishMessageAsync(SyncMessage message, CancellationToken cancellationToken = default)
         {
-            if (!string.Equals(message.Kind, SyncMessageKinds.Media, StringComparison.Ordinal))
-            {
-                return Task.CompletedTask;
-            }
-
-            var action = message.Payload["action"]?.GetValue<string>() ?? string.Empty;
-            if (!string.Equals(action, MediaMessageKinds.Request, StringComparison.Ordinal))
-            {
-                return Task.CompletedTask;
-            }
-
-            var mediaId = message.Payload["mediaId"]?.GetValue<string>() ?? string.Empty;
-            var index = message.Payload["index"]?.GetValue<int>() ?? -1;
-
-            Requested.Add(index);
-            Attempts[index] = Attempts.GetValueOrDefault(index) + 1;
-
-            var data = Slice(_content, index);
-
-            // Первый ответ по битому куску отдаётся испорченным: так выглядит
-            // файл, оставшийся после убийства процесса.
-            if (index == _corruptIndex && Attempts[index] == 1)
-            {
-                data[0] ^= 0xFF;
-            }
-
-            var piece = new MediaPieceMessage(mediaId, index, Hashing.Sha256Hex(data), data);
-            var body = piece.ToJson();
-            body["action"] = MediaMessageKinds.Piece;
-
-            _inbox.Enqueue(new SyncMessage(SyncMessageKinds.Media, message.Channel, body));
+            _inbox.Enqueue(message);
             return Task.CompletedTask;
         }
 
