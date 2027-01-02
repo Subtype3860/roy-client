@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="using:Avalonia.Automation"
              x:Class="Roy.Ui.Views.BackgroundView">
 
     <Grid RowDefinitions="Auto,*" MaxWidth="860" HorizontalAlignment="Stretch">
@@ -19,6 +20,7 @@
                                 <TextBlock Text="Приложение остаётся в трее, пока окно закрыто" Classes="muted" FontSize="12" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding TrayEnabled, Mode=TwoWay}"
+                           automation:AutomationProperties.Name="Значок в трее"
                                           OnContent="Вкл" OffContent="Выкл" VerticalAlignment="Center"
                                           IsEnabled="{Binding IsTraySupported}" />
                         </Grid>
@@ -29,6 +31,7 @@
                                 <TextBlock Text="Выключен по умолчанию: после перезагрузки само не запустится" Classes="muted" FontSize="12" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoStartEnabled, Mode=TwoWay}"
+                           automation:AutomationProperties.Name="Запуск при входе"
                                           OnContent="Вкл" OffContent="Выкл" VerticalAlignment="Center"
                                           IsEnabled="{Binding IsAutoStartSupported}" />
                         </Grid>

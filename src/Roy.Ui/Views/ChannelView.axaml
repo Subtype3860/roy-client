@@ -1,6 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="Roy.Ui.Views.ChannelView">
+             xmlns:automation="using:Avalonia.Automation"
+             xmlns:sheet="using:Roy.Ui.Controls"
+             x:Class="Roy.Ui.Views.ChannelView"
+             KeyDown="OnRootKeyDown">
 
     <Grid>
 
@@ -8,13 +11,13 @@
 
         <TextBlock Grid.Row="0" Text="Канал" Classes="h1" Margin="0,0,0,14" />
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
-            <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="40" />
-            <Button Content="Написать" Command="{Binding WriteToOwnerCommand}" MinHeight="40"
+        <WrapPanel Grid.Row="1" ItemSpacing="10" LineSpacing="10" Margin="0,0,0,14">
+            <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="48" />
+            <Button Content="Написать" Command="{Binding WriteToOwnerCommand}" MinHeight="48"
                     IsVisible="{Binding CanWriteToOwner}" />
-            <Button Content="Заблокировать" Command="{Binding OpenBlockSheetCommand}" MinHeight="40"
+            <Button Content="Заблокировать" Command="{Binding OpenBlockSheetCommand}" MinHeight="48"
                     Foreground="{StaticResource DangerBrush}" />
-        </StackPanel>
+        </WrapPanel>
 
         <ScrollViewer Grid.Row="2">
             <StackPanel MaxWidth="860" HorizontalAlignment="Stretch">
@@ -39,14 +42,16 @@
                     </Grid>
                 </Border>
 
-                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,12">
+                <WrapPanel ItemSpacing="10" LineSpacing="10" Margin="0,0,0,12">
                     <Button Content="{Binding SubscribeLabel}" Command="{Binding ToggleSubscriptionCommand}"
-                            Classes="primary" MinHeight="40" />
-                    <Button Content="Обложка" Command="{Binding SetCoverCommand}" MinHeight="40"
+                    automation:AutomationProperties.Name="Подписка на канал"
+                            Classes="primary" MinHeight="48" />
+                    <Button Content="Обложка" Command="{Binding SetCoverCommand}" MinHeight="48"
                             IsVisible="{Binding IsOwnChannel}" />
-                    <TextBlock Text="{Binding StatusMessage}" Classes="muted" FontSize="12"
-                               VerticalAlignment="Center" TextWrapping="Wrap" />
-                </StackPanel>
+                </WrapPanel>
+
+                <TextBlock Text="{Binding StatusMessage}" Classes="muted" FontSize="12"
+                           TextWrapping="Wrap" Margin="0,0,0,12" />
 
                 <Border Classes="card">
                     <StackPanel Spacing="8">
@@ -102,8 +107,9 @@
     </Grid>
 
     <!-- Лист блокировки канала (экран 09). -->
-    <Border Background="#77000000" Padding="24" IsVisible="{Binding IsBlockSheetOpen}">
-        <Border Classes="card" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <sheet:Sheet Background="#77000000" Padding="16" IsVisible="{Binding IsBlockSheetOpen}"
+                CloseCommand="{Binding CloseBlockSheetCommand}">
+        <Border Classes="card" MaxWidth="520" HorizontalAlignment="Stretch" VerticalAlignment="Center">
             <StackPanel Spacing="12">
                 <TextBlock Text="Заблокировать канал?" Classes="h1" FontSize="20" />
                 <TextBlock Text="{Binding Name}" Classes="muted" FontSize="13" />
@@ -119,21 +125,22 @@
 
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="Удалить скачанные файлы" FontSize="14" />
+                        <TextBlock Text="Удалить скачанные файлы" FontSize="14" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding CacheSizeText, StringFormat='{}{0} на этом устройстве'}"
                                    Classes="muted" FontSize="12" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsChecked="{Binding DeleteFilesOnBlock}"
+                           automation:AutomationProperties.Name="Удалять файлы при блокировке"
                                   OnContent="Вкл" OffContent="Выкл" VerticalAlignment="Center" />
                 </Grid>
 
-                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                <WrapPanel ItemSpacing="10" LineSpacing="10">
                     <Button Content="Отмена" Command="{Binding CloseBlockSheetCommand}" />
                     <Button Content="Заблокировать" Command="{Binding BlockCommand}" Classes="primary"
                             Foreground="{StaticResource ForestBrush}" />
-                </StackPanel>
+                </WrapPanel>
             </StackPanel>
         </Border>
-    </Border>
+    </sheet:Sheet>
     </Grid>
 </UserControl>

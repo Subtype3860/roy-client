@@ -11,8 +11,8 @@
                    Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14" />
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
-            <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="40" />
-            <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="40" />
+            <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="48" />
+            <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="48" />
         </StackPanel>
 
         <ScrollViewer Grid.Row="3">

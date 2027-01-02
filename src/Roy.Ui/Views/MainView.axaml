@@ -1,11 +1,12 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="using:Avalonia.Automation"
              x:Class="Roy.Ui.Views.MainView">
 
     <Grid RowDefinitions="Auto,*,Auto,Auto">
 
         <Border Grid.Row="0" Background="{StaticResource ForestBrush}" Padding="24,16">
-            <Grid ColumnDefinitions="*,Auto">
+            <WrapPanel ItemSpacing="12" LineSpacing="8">
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <Border Width="36" Height="36" CornerRadius="9" ClipToBounds="True">
                         <Image Source="/Assets/roy-icon.png" Stretch="UniformToFill" />
@@ -18,39 +19,42 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-                    <Button Content="{Binding SyncButtonLabel}" Command="{Binding SyncCommand}" MinHeight="40" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="{Binding SyncButtonLabel}" Command="{Binding SyncCommand}"
+                            automation:AutomationProperties.Name="Обновить ленту" MinHeight="48" />
                     <Button Content="{StaticResource NewPost}" Command="{Binding NewPostCommand}"
-                            Classes="primary" VerticalAlignment="Center" MinHeight="40" MinWidth="120" />
+                            Classes="primary" VerticalAlignment="Center" MinHeight="48" MinWidth="120" />
                 </StackPanel>
-            </Grid>
+            </WrapPanel>
         </Border>
 
         <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*">
 
             <Border Grid.Column="0" Width="212" Background="{StaticResource CardBrush}"
                     IsVisible="{Binding ShowNavigation}" Padding="12,20">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="6">
                     <Button Content="Лента" Command="{Binding BackToFeedCommand}" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left" MinHeight="40" />
+                            HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="Каналы" Command="{Binding OpenChannelsCommand}" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left" MinHeight="40" />
+                            HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="Команда" Command="{Binding OpenTeamCommand}" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left" MinHeight="40" />
+                            HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="Личность" Command="{Binding OpenIdentityCommand}" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left" MinHeight="40" />
+                            HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="Медиа" Command="{Binding OpenMediaPipelineCommand}" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left" MinHeight="40" />
+                            HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="Хранилище" Command="{Binding OpenStorageCommand}" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left" MinHeight="40" />
+                            HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="Фон" Command="{Binding OpenBackgroundCommand}" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left" MinHeight="40" />
+                            HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="Звонок" Command="{Binding OpenCallCommand}" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left" MinHeight="40" />
+                            HorizontalContentAlignment="Left" MinHeight="48" />
                     <Button Content="{StaticResource NewPost}" Command="{Binding NewPostCommand}"
-                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="40"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="48"
                             Margin="0,12,0,0" />
                 </StackPanel>
+                </ScrollViewer>
             </Border>
 
             <Border Grid.Column="1" Width="280" Background="{StaticResource BarBrush}"
@@ -79,22 +83,15 @@
 
         <Border Grid.Row="3" Background="{StaticResource CardBrush}" Padding="8,6"
                 IsVisible="{Binding ShowBottomNavigation}">
-            <Grid ColumnDefinitions="*,*,*,*,*,*,*">
-                <Button Grid.Column="0" Content="Лента" Command="{Binding BackToFeedCommand}"
-                        HorizontalAlignment="Stretch" MinHeight="44" />
-                <Button Grid.Column="1" Content="Каналы" Command="{Binding OpenChannelsCommand}"
-                        HorizontalAlignment="Stretch" MinHeight="44" />
-                <Button Grid.Column="2" Content="Команда" Command="{Binding OpenTeamCommand}"
-                        HorizontalAlignment="Stretch" MinHeight="44" />
-                <Button Grid.Column="3" Content="Личность" Command="{Binding OpenIdentityCommand}"
-                        HorizontalAlignment="Stretch" MinHeight="44" />
-                <Button Grid.Column="4" Content="Медиа" Command="{Binding OpenMediaPipelineCommand}"
-                        HorizontalAlignment="Stretch" MinHeight="44" />
-                <Button Grid.Column="5" Content="Хранилище" Command="{Binding OpenStorageCommand}"
-                        HorizontalAlignment="Stretch" MinHeight="44" />
-                <Button Grid.Column="6" Content="Фон" Command="{Binding OpenBackgroundCommand}"
-                        HorizontalAlignment="Stretch" MinHeight="44" />
-            </Grid>
+            <WrapPanel ItemSpacing="6" LineSpacing="6">
+                <Button Content="Лента" Command="{Binding BackToFeedCommand}" MinHeight="48" />
+                <Button Content="Каналы" Command="{Binding OpenChannelsCommand}" MinHeight="48" />
+                <Button Content="Команда" Command="{Binding OpenTeamCommand}" MinHeight="48" />
+                <Button Content="Личность" Command="{Binding OpenIdentityCommand}" MinHeight="48" />
+                <Button Content="Медиа" Command="{Binding OpenMediaPipelineCommand}" MinHeight="48" />
+                <Button Content="Хранилище" Command="{Binding OpenStorageCommand}" MinHeight="48" />
+                <Button Content="Фон" Command="{Binding OpenBackgroundCommand}" MinHeight="48" />
+            </WrapPanel>
         </Border>
 
     </Grid>

@@ -2,7 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Roy.Ui.Views.ChannelsView">
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto">
 
         <TextBlock Grid.Row="0" Text="Каналы" Classes="h1" Margin="0,0,0,14" />
 
@@ -30,10 +31,10 @@
 
                 <TextBlock Text="Публичный ключ автора: отпечаток ed25519:… или блок публичного ключа устройства" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" />
                 <TextBox Text="{Binding AuthorKey}" PlaceholderText="ed25519:... или {&quot;kind&quot;:&quot;roy.identity.public&quot;…}" FontSize="13" />
-                <StackPanel Orientation="Horizontal" Spacing="10">
+                <WrapPanel ItemSpacing="10" LineSpacing="10">
                     <Button Content="Добавить автора" Command="{Binding AddAuthorCommand}" />
                     <Button Content="Исключить автора" Command="{Binding ExcludeAuthorCommand}" />
-                </StackPanel>
+                </WrapPanel>
 
                 <Button Content="Создать ссылку-приглашение автора" Command="{Binding CreateInviteCommand}" Classes="primary"
                         HorizontalAlignment="Left" />
@@ -47,18 +48,18 @@
                 <TextBlock Text="Подключение по инвайту" FontWeight="SemiBold" FontSize="15" />
                 <TextBox Text="{Binding InviteLink}" PlaceholderText="roy://join/..."
                          FontSize="13" />
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <Button Content="Подключиться" Command="{Binding ConnectCommand}" Classes="primary" />
+                <StackPanel Spacing="6">
+                    <Button Content="Подключиться" Command="{Binding ConnectCommand}" Classes="primary"
+                            HorizontalAlignment="Left" />
                     <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"
-                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                               TextWrapping="Wrap" />
                     <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource ForestBrush}"
-                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                               TextWrapping="Wrap" />
                 </StackPanel>
             </StackPanel>
         </Border>
 
-        <ScrollViewer Grid.Row="4" Margin="0,12,0,0">
-            <StackPanel Spacing="12">
+        <StackPanel Grid.Row="4" Spacing="12" Margin="0,12,0,0">
                 <TextBlock Text="Подписки" FontWeight="SemiBold" FontSize="15" />
                 <ItemsControl ItemsSource="{Binding Subscriptions}">
                     <ItemsControl.ItemTemplate>
@@ -103,7 +104,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </StackPanel>
-        </ScrollViewer>
 
     </Grid>
+    </ScrollViewer>
 </UserControl>

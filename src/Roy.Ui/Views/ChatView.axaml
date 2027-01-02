@@ -14,16 +14,16 @@
                     <TextBlock Text="{Binding PeerSubtitle}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
                 </StackPanel>
 
-                <Button Grid.Column="2" Content="☎" MinWidth="40" MinHeight="40"
+                <Button Grid.Column="2" Content="☎" MinWidth="48" MinHeight="48"
                         IsEnabled="{Binding HasPeer}" ToolTip.Tip="Аудиозвонок" />
-                <Button Grid.Column="3" Content="▶" MinWidth="40" MinHeight="40"
+                <Button Grid.Column="3" Content="▶" MinWidth="48" MinHeight="48"
                         IsEnabled="{Binding HasPeer}" ToolTip.Tip="Видеозвонок" />
             </Grid>
         </Border>
 
         <StackPanel Grid.Row="1" Spacing="6" Margin="0,0,0,12">
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="40" />
+                <Button Content="← Назад" Command="{Binding CloseCommand}" MinHeight="48" />
                 <Border Classes="chip" VerticalAlignment="Center">
                     <TextBlock Text="сквозное шифрование" FontSize="11" />
                 </Border>
@@ -67,8 +67,8 @@
                 </Border>
 
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <Button Content="Отправить" Command="{Binding SendCommand}" Classes="primary" MinHeight="40" />
-                    <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="40" />
+                    <Button Content="Отправить" Command="{Binding SendCommand}" Classes="primary" MinHeight="48" />
+                    <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="48" />
                     <TextBlock Text="{Binding StatusMessage}" Classes="muted" FontSize="12"
                                VerticalAlignment="Center" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}"

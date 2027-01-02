@@ -1,6 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="Roy.Ui.Views.MediaEditorPanel">
+             xmlns:automation="using:Avalonia.Automation"
+             xmlns:sheet="using:Roy.Ui.Controls"
+             x:Class="Roy.Ui.Views.MediaEditorPanel"
+             KeyDown="OnRootKeyDown">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="540">
     <StackPanel Spacing="12">
@@ -17,8 +20,10 @@
 
         <StackPanel IsVisible="{Binding IsVideo}" Spacing="4">
             <TextBlock Text="Обрезка по времени" FontSize="13" />
-            <Slider Minimum="0" Maximum="{Binding SourceDuration}" Value="{Binding TrimStart}" />
-            <Slider Minimum="0" Maximum="{Binding SourceDuration}" Value="{Binding TrimEnd}" />
+            <Slider Minimum="0" Maximum="{Binding SourceDuration}" Value="{Binding TrimStart}"
+                    automation:AutomationProperties.Name="Начало обрезки" />
+            <Slider Minimum="0" Maximum="{Binding SourceDuration}" Value="{Binding TrimEnd}"
+                    automation:AutomationProperties.Name="Конец обрезки" />
             <TextBlock Text="{Binding TrimLabel}" Classes="muted" FontSize="12" />
         </StackPanel>
 
@@ -41,8 +46,9 @@
             <Button Content="Отмена" Command="{Binding RequestCancelCommand}" />
         </StackPanel>
 
-        <Border Background="{StaticResource OrangeSoftBrush}" CornerRadius="10" Padding="12"
-                IsVisible="{Binding ShowCancelConfirm}">
+        <sheet:Sheet Background="{StaticResource OrangeSoftBrush}" CornerRadius="10" Padding="12"
+                    IsVisible="{Binding ShowCancelConfirm}"
+                    CloseCommand="{Binding KeepEditingCommand}">
             <StackPanel Spacing="8">
                 <TextBlock Text="Отменить изменения?" FontWeight="SemiBold" FontSize="14" />
                 <StackPanel Orientation="Horizontal" Spacing="10">
@@ -50,7 +56,7 @@
                     <Button Content="Нет, продолжить" Command="{Binding KeepEditingCommand}" />
                 </StackPanel>
             </StackPanel>
-        </Border>
+        </sheet:Sheet>
 
     </StackPanel>
     </ScrollViewer>

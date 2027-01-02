@@ -21,15 +21,9 @@ public partial class App : Avalonia.Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (ViewModelFactory is null)
-        {
-            throw new InvalidOperationException(
-                "Точка сборки зависимостей не задана: платформенная голова должна установить App.ViewModelFactory.");
-        }
-
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var viewModel = ViewModelFactory();
+            var viewModel = CreateViewModel();
             desktop.MainWindow = new MainWindow { DataContext = viewModel };
             _ = viewModel.InitializeAsync();
 
@@ -42,12 +36,28 @@ public partial class App : Avalonia.Application
         else if (ApplicationLifetime is ISingleViewApplicationLifetime single)
         {
             // Телефон: окна нет, приложение показывает один экран (§9.6).
-            var viewModel = ViewModelFactory();
+            var viewModel = CreateViewModel();
             single.MainView = new MainView { DataContext = viewModel };
             _ = viewModel.InitializeAsync();
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Модель представления от платформенной головы. Без неё приложение не
+    /// запускается; проверки интерфейса поднимают Avalonia без жизненного цикла
+    /// и фабрика им не нужна.
+    /// </summary>
+    private MainWindowViewModel CreateViewModel()
+    {
+        if (ViewModelFactory is null)
+        {
+            throw new InvalidOperationException(
+                "Точка сборки зависимостей не задана: платформенная голова должна установить App.ViewModelFactory.");
+        }
+
+        return ViewModelFactory();
     }
 
     /// <summary>Снимает окно приложения в PNG-файл через движок Avalonia.</summary>

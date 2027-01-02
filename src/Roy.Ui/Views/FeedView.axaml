@@ -4,7 +4,7 @@
 
     <Grid RowDefinitions="Auto,*">
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,16">
+        <WrapPanel Grid.Row="0" ItemSpacing="8" LineSpacing="8" Margin="0,0,0,16">
             <Border Classes="chip">
                 <Button Content="Все" Command="{Binding ShowAllCommand}" Background="Transparent" BorderThickness="0" />
             </Border>
@@ -14,7 +14,7 @@
             <Border Classes="chip">
                 <Button Content="+ Канал" Command="{Binding OpenChannelsCommand}" Background="Transparent" BorderThickness="0" />
             </Border>
-        </StackPanel>
+        </WrapPanel>
 
         <Panel Grid.Row="1">
             <ScrollViewer x:Name="FeedScroll" ScrollChanged="OnFeedScrolled">

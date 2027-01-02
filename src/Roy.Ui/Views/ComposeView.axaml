@@ -2,7 +2,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="using:Roy.Ui.Views"
              xmlns:controls="using:Roy.Ui.Controls"
-             x:Class="Roy.Ui.Views.ComposeView">
+             xmlns:sheet="using:Roy.Ui.Controls"
+             x:Class="Roy.Ui.Views.ComposeView"
+             KeyDown="OnRootKeyDown">
 
     <Grid>
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" MaxWidth="720" HorizontalAlignment="Stretch">
@@ -49,12 +51,12 @@
             <CheckBox Grid.Row="4" Content="Разрешить комментарии" IsChecked="{Binding AllowComments, Mode=TwoWay}"
                       Margin="0,14,0,0" />
 
-            <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="10" Margin="0,16,0,0">
+            <WrapPanel Grid.Row="5" ItemSpacing="10" LineSpacing="10" Margin="0,16,0,0">
                 <Button Content="＋ Фото" Command="{Binding AddPhotoCommand}" />
                 <Button Content="＋ Видео" Command="{Binding AddVideoCommand}" />
-                <Button Content="{StaticResource Publish}" Command="{Binding PublishCommand}" Classes="primary" MinHeight="40" />
-                <Button Content="{StaticResource Cancel}" Command="{Binding CancelCommand}" MinHeight="40" />
-            </StackPanel>
+                <Button Content="{StaticResource Publish}" Command="{Binding PublishCommand}" Classes="primary" MinHeight="48" />
+                <Button Content="{StaticResource Cancel}" Command="{Binding CancelCommand}" MinHeight="48" />
+            </WrapPanel>
 
             <!-- Итог публикации: профиль ролика и затраченное время (§10.1, AC-22). -->
             <TextBlock Grid.Row="6" Text="{Binding StatusMessage}" IsVisible="{Binding StatusMessage, Converter={x:Static ObjectConverters.IsNotNull}}"
@@ -86,24 +88,26 @@
         </Grid>
 
         <!-- Ролик длиннее трёх минут: выбор обрезки (MD-17, AC-20). -->
-        <Border Background="#77000000" Padding="24" IsVisible="{Binding ShowTrimConfirm}">
-            <Border Classes="card" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <sheet:Sheet Background="#77000000" Padding="16" IsVisible="{Binding ShowTrimConfirm}"
+                    CloseCommand="{Binding CancelTrimCommand}">
+            <Border Classes="card" MaxWidth="520" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                 <StackPanel Spacing="12">
                     <TextBlock Text="Ролик длиннее трёх минут" FontWeight="SemiBold" FontSize="16" />
                     <TextBlock Text="{Binding TrimConfirmText}" Classes="muted" FontSize="13" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="10">
+                    <WrapPanel ItemSpacing="10" LineSpacing="10">
                         <Button Content="Обрезать и опубликовать" Command="{Binding TrimAndPublishCommand}" Classes="primary" />
                         <Button Content="Отмена" Command="{Binding CancelTrimCommand}" />
-                    </StackPanel>
+                    </WrapPanel>
                 </StackPanel>
             </Border>
-        </Border>
+        </sheet:Sheet>
 
         <!-- Медиаредактор: панель поверх редактора новости (§9.7). -->
-        <Border Background="#77000000" Padding="24" IsVisible="{Binding IsEditorOpen}">
-            <Border Classes="card" Width="640" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <sheet:Sheet Background="#77000000" Padding="16" IsVisible="{Binding IsEditorOpen}"
+                    CloseCommand="{Binding Editor.RequestCancelCommand}">
+            <Border Classes="card" MaxWidth="640" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                 <views:MediaEditorPanel DataContext="{Binding Editor}" />
             </Border>
-        </Border>
+        </sheet:Sheet>
     </Grid>
 </UserControl>

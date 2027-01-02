@@ -6,10 +6,10 @@
 
         <TextBlock Grid.Row="0" Text="Медиа-конвейер" Classes="h1" Margin="0,0,0,14" />
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
-            <Button Content="Прогнать конвейер" Command="{Binding RunCommand}" Classes="primary" MinHeight="40" />
-            <Button Content="Опубликовать пост с фото" Command="{Binding PublishCommand}" MinHeight="40" />
-        </StackPanel>
+        <WrapPanel Grid.Row="1" ItemSpacing="10" LineSpacing="10" Margin="0,0,0,14">
+            <Button Content="Прогнать конвейер" Command="{Binding RunCommand}" Classes="primary" MinHeight="48" />
+            <Button Content="Опубликовать фото" Command="{Binding PublishCommand}" MinHeight="48" />
+        </WrapPanel>
 
         <ScrollViewer Grid.Row="2">
             <StackPanel>

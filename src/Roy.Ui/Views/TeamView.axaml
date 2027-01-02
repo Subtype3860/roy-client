@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="using:Avalonia.Automation"
              xmlns:controls="using:Roy.Ui.Controls"
              x:Class="Roy.Ui.Views.TeamView">
 
@@ -79,6 +80,7 @@
                               IsVisible="{Binding InviteLink, Converter={x:Static ObjectConverters.IsNotNull}}">
                             <controls:QrCodeView Grid.Column="0" Text="{Binding InviteLink}" Width="170" Height="170" />
                             <TextBox Grid.Column="1" Text="{Binding InviteLink}" IsReadOnly="True" FontSize="11"
+               automation:AutomationProperties.Name="Ссылка-приглашение"
                                      AcceptsReturn="True" TextWrapping="Wrap" Height="120" />
                         </Grid>
                     </StackPanel>

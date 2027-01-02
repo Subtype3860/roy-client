@@ -1,15 +1,16 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="using:Avalonia.Automation"
              x:Class="Roy.Ui.Views.StorageView">
 
     <Grid RowDefinitions="Auto,Auto,*" MaxWidth="860" HorizontalAlignment="Stretch">
 
         <TextBlock Grid.Row="0" Text="Хранилище" Classes="h1" Margin="0,0,0,14" />
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,14">
-            <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="40" />
-            <Button Content="Применить лимит" Command="{Binding ApplyLimitCommand}" Classes="primary" MinHeight="40" />
-        </StackPanel>
+        <WrapPanel Grid.Row="1" ItemSpacing="10" LineSpacing="10" Margin="0,0,0,14">
+            <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="48" />
+            <Button Content="Применить лимит" Command="{Binding ApplyLimitCommand}" Classes="primary" MinHeight="48" />
+        </WrapPanel>
 
         <ScrollViewer Grid.Row="2">
             <StackPanel>
@@ -42,6 +43,7 @@
                         <TextBlock Text="Лимит хранилища" FontWeight="SemiBold" FontSize="15" />
                         <TextBlock Text="{Binding MaxLimitText}" Classes="muted" FontSize="12" />
                         <Slider Minimum="0" Maximum="{Binding MaxLimitGigabytes}" TickFrequency="1"
+                    automation:AutomationProperties.Name="Лимит хранилища"
                                 IsSnapToTickEnabled="True" Value="{Binding LimitGigabytes}" />
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0" Text="Выбрано" Classes="muted" FontSize="12" />
@@ -60,7 +62,8 @@
                                 <TextBlock Text="Скачивать автоматически" FontSize="14" />
                                 <TextBlock Text="Медиа из моих каналов" Classes="muted" FontSize="12" />
                             </StackPanel>
-                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoDownload}" OnContent="Вкл" OffContent="Выкл"
+                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoDownload}"
+                           automation:AutomationProperties.Name="Скачивать автоматически" OnContent="Вкл" OffContent="Выкл"
                                           Command="{Binding SetAutoDownloadCommand}" VerticalAlignment="Center" />
                         </Grid>
 
@@ -69,7 +72,8 @@
                                 <TextBlock Text="Только по Wi‑Fi" FontSize="14" />
                                 <TextBlock Text="Не расходовать мобильный интернет" Classes="muted" FontSize="12" />
                             </StackPanel>
-                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding UnmeteredOnly}" OnContent="Вкл" OffContent="Выкл"
+                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding UnmeteredOnly}"
+                           automation:AutomationProperties.Name="Только безлимитный трафик" OnContent="Вкл" OffContent="Выкл"
                                           Command="{Binding SetUnmeteredOnlyCommand}" VerticalAlignment="Center" />
                         </Grid>
 
@@ -78,7 +82,8 @@
                                 <TextBlock Text="Раздавать на зарядке" FontSize="14" />
                                 <TextBlock Text="Чтобы не разряжать батарею" Classes="muted" FontSize="12" />
                             </StackPanel>
-                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding SeedOnCharging}" OnContent="Вкл" OffContent="Выкл"
+                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding SeedOnCharging}"
+                           automation:AutomationProperties.Name="Раздавать на зарядке" OnContent="Вкл" OffContent="Выкл"
                                           Command="{Binding SetSeedOnChargingCommand}" VerticalAlignment="Center" />
                         </Grid>
 

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="using:Avalonia.Automation"
              x:Class="Roy.Ui.Views.CallView">
 
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" MaxWidth="1180" HorizontalAlignment="Stretch">
@@ -17,6 +18,7 @@
                 <TextBlock Text="Кому звонить" FontWeight="SemiBold" FontSize="15" />
 
                 <ComboBox ItemsSource="{Binding Peers}" SelectedItem="{Binding SelectedPeer}"
+                        automation:AutomationProperties.Name="Собеседник"
                           HorizontalAlignment="Stretch" MinHeight="48"
                           PlaceholderText="Выберите собеседника">
                     <ComboBox.ItemTemplate>
@@ -37,13 +39,13 @@
                             Margin="8,0,0,0" MinHeight="48" />
                 </Grid>
 
-                <StackPanel Orientation="Horizontal" Spacing="10">
+                <WrapPanel ItemSpacing="10" LineSpacing="10">
                     <Button Content="Видеозвонок" Command="{Binding StartVideoCallCommand}"
                             Classes="primary" MinHeight="48" MinWidth="150" />
                     <Button Content="Аудиозвонок" Command="{Binding StartAudioCallCommand}"
                             MinHeight="48" MinWidth="150" />
                     <Button Content="Обновить" Command="{Binding RefreshCommand}" MinHeight="48" />
-                </StackPanel>
+                </WrapPanel>
 
             </StackPanel>
         </Border>
@@ -57,7 +59,7 @@
                 <TextBlock Text="{Binding IncomingCall.PeerRole}" Foreground="#9FB0A6" FontSize="13" />
                 <TextBlock Text="Соединение защищено DTLS-SRTP: медиа недоступно третьим лицам."
                            Foreground="#9FB0A6" FontSize="12" TextWrapping="Wrap" />
-                <StackPanel Orientation="Horizontal" Spacing="10">
+                <WrapPanel ItemSpacing="10" LineSpacing="10">
                     <Button Content="Отклонить" Command="{Binding RejectCallCommand}"
                             Foreground="#F2555A" MinHeight="48" MinWidth="140" />
                     <Button Content="Только звук" Command="{Binding AcceptAudioCallCommand}"
@@ -65,7 +67,7 @@
                     <Button Content="Принять видео" Command="{Binding AcceptVideoCallCommand}"
                             Background="{StaticResource OrangeBrush}" Foreground="{StaticResource ForestBrush}"
                             MinHeight="48" MinWidth="170" />
-                </StackPanel>
+                </WrapPanel>
             </StackPanel>
         </Border>
 
@@ -92,14 +94,17 @@
                 </Grid>
             </Border>
 
-            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,12,0,0">
-                <Button Content="{Binding MicrophoneLabel}" Command="{Binding ToggleMicrophoneCommand}" MinHeight="48" MinWidth="160" />
-                <Button Content="{Binding CameraLabel}" Command="{Binding ToggleCameraCommand}" MinHeight="48" MinWidth="160" />
-                <Button Content="{Binding SpeakerLabel}" Command="{Binding ToggleSpeakerCommand}" MinHeight="48" MinWidth="160" />
+            <WrapPanel Grid.Row="1" ItemSpacing="10" LineSpacing="10" Margin="0,12,0,0">
+                <Button Content="{Binding MicrophoneLabel}" Command="{Binding ToggleMicrophoneCommand}"
+                    automation:AutomationProperties.Name="Микрофон" MinHeight="48" MinWidth="160" />
+                <Button Content="{Binding CameraLabel}" Command="{Binding ToggleCameraCommand}"
+                    automation:AutomationProperties.Name="Камера" MinHeight="48" MinWidth="160" />
+                <Button Content="{Binding SpeakerLabel}" Command="{Binding ToggleSpeakerCommand}"
+                    automation:AutomationProperties.Name="Динамик" MinHeight="48" MinWidth="160" />
                 <Button Content="Повернуть" Command="{Binding RotateCameraCommand}" MinHeight="48" MinWidth="140" />
                 <Button Content="Завершить" Command="{Binding EndCallCommand}" MinHeight="48" MinWidth="140"
                         Foreground="#F2555A" />
-            </StackPanel>
+            </WrapPanel>
         </Grid>
 
         <!-- Итог звонка: чем закончился и почему (AC-14). -->
